@@ -898,12 +898,17 @@ void countdown_timer(void)
 		{
 			if(count_log!=0)
 			{		
-				eData.sig_index++;
-				if (eData.sig_index > (HIS_MAX-1))
+				if (eData.sig_index < (HIS_MAX-1))
 				{
-					eData.sig_index = 0;
+					eData.sig_index++;
 				}
-				for (i = eData.sig_index; i > 0; i--)
+				else
+				{
+					eData.sig_index = HIS_MAX-1;
+				}
+				/* L00 is newest. Shift every slot even after an old index wrap;
+				 * only L29 is discarded when the history is full. */
+				for (i = HIS_MAX-1; i > 0; i--)
 				{
 					eData.sig_count[i] = eData.sig_count[i - 1];
 				}
