@@ -11,7 +11,7 @@ void setFuncReadBtn(func_int fun) { btnFuncPtr = fun; }
 
 #ifdef BUTTON_DEBOUNCE
 void button_debounce_check(void) {
-	static uint8_t debounce_count[btnTotal];
+	static uint8_t xdata debounce_count[btnTotal];
 	uint8_t        i;
 	bool           state = 0;
 	for (i = 0; i < btnTotal; i++) {
@@ -59,6 +59,7 @@ void button_update(void) {
 	}
 }
 
+#ifndef __SDCC /* No production call sites; keep the legacy API for Keil. */
 bool button_pressed(uint8_t b) {
 	if (btn[b].event == PRESSED) {
 		btn[b].event = EMPTY;
@@ -66,6 +67,7 @@ bool button_pressed(uint8_t b) {
 	}
 	return false;
 }
+#endif
 
 bool button_released(uint8_t b) {
 	if (btn[b].event == RELEASE) {
@@ -82,7 +84,7 @@ bool button_hold(uint8_t b, uint8_t time) {
 
 void button_reset(uint8_t b) { // if btn < BTN_TOTAL: reset only btn, else reset all button
 	if (b < btnTotal) my_memset(&btn[b], 0, sizeof(btn[0]));
-	else { my_memset(&btn, 0, sizeof(btn)); }
+	else { my_memset(btn, 0, sizeof(btn)); }
 }
 
 bool button_active(uint8_t b) { return button_read(b) & 0x01; }
@@ -96,14 +98,20 @@ uint8_t button_active_total(void) {
 	return result;
 }
 
-bool function_null(uint8_t btn) { return btn; }
+#ifndef __SDCC /* Legacy helper has no production call sites. */
+bool function_null(uint8_t btn) MS51_CALLBACK { return btn; }
+#endif
 
+
+#ifndef __SDCC /* Legacy helper has no production call sites. */
 void neverCall(void) { setFuncReadBtn(&function_null); }
+#endif
+
 
 void button_init(void) { //
-	my_memset(&btn, 0, sizeof(btn));
+	my_memset(btn, 0, sizeof(btn));
 #ifdef BUTTON_DEBOUNCE
-	memset_User(&button_debounce_state, 0, sizeof(button_debounce_state));
+	memset_User(button_debounce_state, 0, sizeof(button_debounce_state));
 #endif
 }
 

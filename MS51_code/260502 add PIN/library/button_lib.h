@@ -22,11 +22,11 @@ typedef struct button_str {
 	uint8_t holdTime;
 	uint8_t event;
 } button_str;
-uint32_t  btn_tick;
-button_str btn[btnTotal];
+uint32_t xdata btn_tick;
+button_str xdata btn[btnTotal];
 
-bool (*btnFuncPtr)(uint8_t btn);
-typedef bool (*func_int)(uint8_t btn);
+bool (* xdata btnFuncPtr)(uint8_t btn) MS51_CALLBACK;
+typedef bool (*func_int)(uint8_t btn) MS51_CALLBACK;
 
 #define BUTTON_DEBOUNCE
 #ifndef BUTTON_DEBOUNCE
@@ -34,7 +34,7 @@ typedef bool (*func_int)(uint8_t btn);
 #define button_read(pin) readBtn(pin)
 // #define button_read(btn) readButtonState(btn)
 #else
-uint8_t       button_debounce_state[btnTotal];
+uint8_t xdata button_debounce_state[btnTotal];
 const uint8_t debounce_const[2] = {30 , 30}; // press/ release
 // const uint16_t debounce_const[2] = {1000, 1000}; // press/ release
 #define button_read(pin) button_debounce_state[pin]

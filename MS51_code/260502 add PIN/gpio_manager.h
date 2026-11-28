@@ -20,10 +20,10 @@
 // Old board: IO16. New board: IO01; IO16 is reserved for UART1 TX telemetry.
 #define SIG_PIN  IO01
 
-void    TM1_set_SCL(uint8_t value);
-void    TM1_set_SDA(uint8_t value);
-void    TM2_set_SCL(uint8_t value);
-void    TM2_set_SDA(uint8_t value);
-uint8_t TM2_read_SDA(void);
+void    TM1_set_SCL(uint8_t value) MS51_CALLBACK;
+void    TM1_set_SDA(uint8_t value) MS51_CALLBACK;
+void    TM2_set_SCL(uint8_t value) MS51_CALLBACK;
+void    TM2_set_SDA(uint8_t value) MS51_CALLBACK;
+uint8_t TM2_read_SDA(void) MS51_CALLBACK;
 
 #endif

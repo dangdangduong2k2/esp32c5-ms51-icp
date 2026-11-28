@@ -24,6 +24,6 @@ void     Read_ADC_Array(uint16_t *dat, uint8_t length, uint8_t channel, uint8_t 
 uint16_t Get_VDD(void);
 uint16_t Convert_VDD(uint16_t adc);
 
-uint16_t Band_gap_Volt = 0;
+uint16_t xdata Band_gap_Volt = 0;
 
 #endif

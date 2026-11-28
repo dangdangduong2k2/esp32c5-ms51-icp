@@ -3,20 +3,19 @@
 #define USAGE_RECEIPT_MARK 0xA9u
 #define USAGE_ENVELOPE_SIZE 217u
 #ifndef USAGE_READ_SAVED
-#define USAGE_READ_SAVED(i) AP_EEPROM_Read((uint16_t code *)(Address_Flash + (i)))
+#define USAGE_READ_SAVED(i) AP_EEPROM_Read((const uint16_t code *)(Address_Flash + (i)))
 #endif
 typedef char usage_eeprom_fits[(sizeof(eData) < 256u) ? 1 : -1];
-static uint8_t usage_reset_required;
+static uint8_t xdata usage_reset_required;
 static uint8_t xdata usage_old_token[16];
 
 /* Special SET envelope, never copied over the ordinary configuration. An old
  * firmware rejects its 0xE3 version safely. CRC is checked by the UART parser. */
-static uint8_t usage_renew_apply(const uint8_t xdata *blob)
+static uint8_t usage_renew_apply(const uint8_t xdata * xdata blob)
 {
-    uint8_t i, any, not_ff, same, old_unit, old_shutdown, old_mark;
-    uint16_t period, old_period, old_timeout;
-    uint32_t old_elapsed;
-    uint8_t xdata *bytes = (uint8_t xdata *)&eData;
+    uint8_t xdata i, any, not_ff, same, old_unit, old_shutdown, old_mark;
+    uint16_t xdata period, old_period, old_timeout;
+    uint32_t xdata old_elapsed;
     usage_reset_required = 0;
     if (blob[0] != 0xE3 || blob[1] != 'T' || blob[2] != 'R' ||
         blob[3] != 'Y' || blob[4] != '1' || eData.init != eeprom_init_val) return 0;
@@ -42,7 +41,7 @@ static uint8_t usage_renew_apply(const uint8_t xdata *blob)
      * persistence hook snapshots it; a failed commit restores old_timeout. */
     shutdown_timeout_refresh();
     AP_EEPROM_Commit();
-    for (i = 0; i < sizeof(eData); ++i) if (USAGE_READ_SAVED(i) != bytes[i]) break;
+    for (i = 0; i < sizeof(eData); ++i) if (USAGE_READ_SAVED(i) != AP_EEPROM_RAM_Read(i)) break;
     if (i != sizeof(eData)) {
         eData.try_time = old_period; eData.check_box[TRY_TIME_UNIT] = old_unit;
         eData.shutdown = old_shutdown; eData.tried_time = old_elapsed;

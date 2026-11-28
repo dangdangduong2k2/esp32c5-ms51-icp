@@ -19,6 +19,9 @@ Header file for Nuvoton MS51 32k Series
 #define _ms51_32k_H_
 #include "sfr_macro_ms51_32k.h"
 
+#ifdef __SDCC
+#include "MS51_32K_SDCC_REGS.h"
+#else
 /* MS51_32K SFR BYTE page 0  */
 sfr P0                         =0x80;
 sfr SP                         =0x81;
@@ -438,4 +441,5 @@ sbit P01        = P0^1;
 sbit MISO       = P0^1;
 sbit P00        = P0^0;
 sbit MOSI       = P0^0;
+#endif /* __SDCC */
 #endif

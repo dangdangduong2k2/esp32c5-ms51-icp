@@ -11,10 +11,10 @@
 #define _MILLIS_
 
 #define TICK_TYPE uint32_t
-extern volatile TICK_TYPE millis_second;
+extern volatile TICK_TYPE xdata millis_second;
 
 TICK_TYPE millis(void);
-bool      tick_timeout(TICK_TYPE *tick, TICK_TYPE timeout);
-void      ticks_reset(TICK_TYPE *tick);
+bool      tick_timeout(TICK_TYPE xdata * xdata tick, TICK_TYPE xdata timeout);
+void      ticks_reset(TICK_TYPE xdata *tick);
 
 #endif

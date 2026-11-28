@@ -8,7 +8,7 @@
 	TA = 0x55
 #endif
 
-void memset_User(uint8_t *destination, uint8_t value, uint8_t len);
+void memset_User(uint8_t xdata *destination, uint8_t value, uint8_t len);
 void memcpy_User(uint8_t *destination, uint8_t *source, uint8_t len);
 void reboot_system_AP_ROM(void);
 

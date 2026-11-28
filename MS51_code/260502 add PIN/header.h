@@ -45,9 +45,9 @@ struct eeprom_type
 	uint8_t ST_LED;					// relay 2 ON, 100ms unit
 	uint8_t DF;					// relay 3 ON, 0.1 min unit, ex: 25 -> 2.5 min
 	uint8_t END;				// allow RL3 to turn on 15 seconds before OP event stops
-	Progress_t first_progress1; // OP/ CL
-	Progress_t first_progress2; // OP/ CL
-	mode_t mode;				// LCD, LED
+	uint8_t first_progress1; // Persisted OP/CL is one byte on both compilers.
+	uint8_t first_progress2;
+	uint8_t mode;				// Persisted LCD/LED is one byte, not a C enum.
 	uint16_t lock_time;
 	uint8_t led_bri[2];
 	uint8_t HCF;
@@ -98,9 +98,17 @@ struct eeprom_type
 	uint16_t stop_try_ticks; /* Paused remainder, 100 ms ticks. */
 	uint16_t stop_pin_ticks;
 	uint8_t stop_pause_check;
-} eData;
+} xdata eData;
 
 typedef char stop_eeprom_fits[(sizeof(eData) < 256u) ? 1 : -1];
+/* Native integer byte order may differ, but padding/field offsets may not. */
+#include <stddef.h>
+typedef char eeprom_layout_248[(sizeof(eData) == 248u) ? 1 : -1];
+typedef char eeprom_layout_public[(offsetof(struct eeprom_type, pin_request_mark_inv) == 0xD8u) ? 1 : -1];
+typedef char eeprom_layout_history[(offsetof(struct eeprom_type, sig_count) == 0x33u) ? 1 : -1];
+typedef char eeprom_layout_limits[(offsetof(struct eeprom_type, time_min) == 0xABu) ? 1 : -1];
+typedef char eeprom_layout_stop[(offsetof(struct eeprom_type, stop_mark) == 0xF0u) ? 1 : -1];
+typedef char eeprom_layout_pause[(offsetof(struct eeprom_type, stop_pause_check) == 0xF7u) ? 1 : -1];
 uint8_t controller_stopped = 0;
 uint8_t controller_restart_pending = 0;
 uint8_t controller_set_stopped(uint8_t stopped);

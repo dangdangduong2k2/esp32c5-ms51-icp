@@ -53,42 +53,42 @@ typedef enum {
 	telemetry_rx_state_crc_low
 } telemetry_rx_state_t;
 
-static volatile uint8_t telemetry_tx_busy;
-static volatile uint16_t telemetry_tx_index;
-static volatile uint16_t telemetry_tx_length;
+static volatile uint8_t xdata telemetry_tx_busy;
+static volatile uint16_t xdata telemetry_tx_index;
+static volatile uint16_t xdata telemetry_tx_length;
 static uint8_t xdata telemetry_tx_buffer[TELEMETRY_TX_BUFFER_SIZE];
-static TICK_TYPE telemetry_tick;
-static uint8_t telemetry_buffer_overflow;
+static TICK_TYPE xdata telemetry_tick;
+static uint8_t xdata telemetry_buffer_overflow;
 
 /* UART1 RX is kept extremely short in the ISR.  The main loop parses this
  * 256-byte ring, so a whole 223-byte SET frame fits even when the control loop
  * is temporarily busy updating displays or relays. */
 static uint8_t xdata telemetry_rx_buffer[TELEMETRY_RX_BUFFER_SIZE];
-static volatile uint8_t telemetry_rx_head;
-static volatile uint8_t telemetry_rx_tail;
-static volatile uint8_t telemetry_rx_overflow;
+static volatile uint8_t xdata telemetry_rx_head;
+static volatile uint8_t xdata telemetry_rx_tail;
+static volatile uint8_t xdata telemetry_rx_overflow;
 
-static telemetry_rx_state_t telemetry_rx_state;
-static uint8_t telemetry_rx_command;
-static uint8_t telemetry_rx_sequence;
-static uint8_t telemetry_rx_length;
-static uint8_t telemetry_rx_index;
-static uint16_t telemetry_rx_crc;
-static uint16_t telemetry_rx_received_crc;
+static telemetry_rx_state_t xdata telemetry_rx_state;
+static uint8_t xdata telemetry_rx_command;
+static uint8_t xdata telemetry_rx_sequence;
+static uint8_t xdata telemetry_rx_length;
+static uint8_t xdata telemetry_rx_index;
+static uint16_t xdata telemetry_rx_crc;
+static uint16_t xdata telemetry_rx_received_crc;
 static uint8_t xdata telemetry_rx_payload[TELEMETRY_CONFIG_SIZE];
-static uint8_t telemetry_command_pending;
-static uint8_t telemetry_pending_command;
-static uint8_t telemetry_pending_sequence;
-static TICK_TYPE telemetry_rx_tick;
+static uint8_t xdata telemetry_command_pending;
+static uint8_t xdata telemetry_pending_command;
+static uint8_t xdata telemetry_pending_sequence;
+static TICK_TYPE xdata telemetry_rx_tick;
 
-static uint8_t telemetry_response_pending;
-static uint8_t telemetry_response_command;
-static uint8_t telemetry_response_sequence;
-static uint8_t telemetry_response_status;
-static uint8_t telemetry_response_with_config;
-static uint8_t telemetry_reset_after_response;
-static volatile uint8_t telemetry_reset_after_tx;
-static volatile uint8_t telemetry_reset_ready;
+static uint8_t xdata telemetry_response_pending;
+static uint8_t xdata telemetry_response_command;
+static uint8_t xdata telemetry_response_sequence;
+static uint8_t xdata telemetry_response_status;
+static uint8_t xdata telemetry_response_with_config;
+static uint8_t xdata telemetry_reset_after_response;
+static volatile uint8_t xdata telemetry_reset_after_tx;
+static volatile uint8_t xdata telemetry_reset_ready;
 
 static uint16_t telemetry_crc16_update(uint16_t crc, uint8_t value)
 {
@@ -128,7 +128,7 @@ static void telemetry_append_text(const char code *text)
 
 static void telemetry_append_u16(uint16_t value)
 {
-	uint8_t digits[5];
+	uint8_t xdata digits[5];
 	uint8_t count = 0;
 	do
 	{
@@ -149,7 +149,7 @@ static void telemetry_append_var_prefix(const char code *name)
 	telemetry_append_char(',');
 }
 
-static void telemetry_append_var_text(const char code *name, const char code *value)
+static void telemetry_append_var_text(const char code *name, const char code * xdata value)
 {
 	telemetry_append_var_prefix(name);
 	telemetry_append_text(value);
@@ -157,7 +157,7 @@ static void telemetry_append_var_text(const char code *name, const char code *va
 	telemetry_append_char('\n');
 }
 
-static void telemetry_append_var_u16(const char code *name, uint16_t value)
+static void telemetry_append_var_u16(const char code *name, uint16_t xdata value)
 {
 	telemetry_append_var_prefix(name);
 	telemetry_append_u16(value);
@@ -188,7 +188,7 @@ static const char code *telemetry_mode_text(void)
 	}
 }
 
-static uint8_t telemetry_segment_to_digit(uint8_t segment, uint8_t *digit)
+static uint8_t telemetry_segment_to_digit(uint8_t segment, uint8_t xdata *digit)
 {
 	uint8_t i;
 	for (i = 0; i < 10; ++i)
@@ -203,14 +203,14 @@ static uint8_t telemetry_segment_to_digit(uint8_t segment, uint8_t *digit)
 }
 
 /* Decode the actual three-digit image last written to a TM1650 display. */
-static uint8_t telemetry_display_number(TM1650_class *display, uint16_t *value)
+static uint8_t telemetry_display_number(TM1650_class xdata *display, uint16_t xdata * xdata value)
 {
-	uint8_t i;
-	uint8_t digit;
-	uint8_t saw_digit = 0;
-	uint8_t saw_leading_blank = 0;
-	uint16_t multiplier = 1;
-	uint16_t result = 0;
+	uint8_t xdata i;
+	uint8_t xdata digit;
+	uint8_t xdata saw_digit = 0;
+	uint8_t xdata saw_leading_blank = 0;
+	uint16_t xdata multiplier = 1;
+	uint16_t xdata result = 0;
 
 	for (i = 0; i < display->info.DIG; ++i)
 	{
@@ -244,9 +244,9 @@ static uint8_t telemetry_display_contains_time(void)
 	return program == COOL || program == ICE_FLUSH || program == SETTING;
 }
 
-static void telemetry_append_display(const char code *name, TM1650_class *display)
+static void telemetry_append_display(const char code *name, TM1650_class xdata * xdata display)
 {
-	uint16_t value;
+	uint16_t xdata value;
 	if (telemetry_display_contains_time() && telemetry_display_number(display, &value))
 	{
 		telemetry_append_var_u16(name, value);
@@ -261,7 +261,7 @@ static void telemetry_append_display(const char code *name, TM1650_class *displa
  * HCF can hold the main countdown; history/popups do not display that timer. */
 static const char code *telemetry_countdown_active(void)
 {
-	uint16_t displayed;
+	uint16_t xdata displayed;
 	if ((program != COOL && program != ICE_FLUSH) || !program_init ||
 		eData.shutdown || controller_stopped || hcf_mode_timeout || countdown == 0 || show_his || popup_timeout)
 		return "NONE";
@@ -368,88 +368,53 @@ static uint32_t telemetry_read_u32_be(const uint8_t xdata *blob)
 		   ((uint32_t)blob[2] << 8) | blob[3];
 }
 
-static uint8_t telemetry_value_in_range_u16(uint16_t value, uint16_t minimum,
-									 uint16_t maximum)
+/* Compact constraints keep the full wire validator within MS51 code space.
+ * Each pair is a byte offset and its inclusive maximum. */
+static const uint8_t code telemetry_byte_caps[] = {
+    0x12,90, 0x13,1, 0x14,1, 0x15,1, 0x16,1, 0x17,1,
+    0x1A,7, 0x1B,7, 0x1C,1, 0x1D,1, 0x1E,3, 0x1F,1,
+    0x26,1, 0x27,1, 0x28,1, 0x29,1, 0x2A,1, 0x2B,1, 0x2C,1,
+    0xC3,1, 0xC4,90
+};
+static const uint8_t code telemetry_word_caps[] = {0x18,0x20,0x22,0xC5,0xC7,0xCC,0xD0};
+
+static uint8_t telemetry_config_blob_is_valid(const uint8_t xdata * xdata blob)
 {
-	return value >= minimum && value <= maximum;
-}
-
-static uint8_t telemetry_config_blob_is_valid(const uint8_t xdata *blob)
-{
-	uint8_t i;
-	uint16_t minimum;
-	uint16_t maximum;
-
-	if (blob[0] != eeprom_init_val)
-		return 0;
-
-	for (i = 0; i < 4; ++i)
-	{
-		const uint32_t time_value = telemetry_read_u32_be(blob + 1u + ((uint16_t)i * 4u));
-		if (time_value == 0 || time_value > 999UL)
-			return 0;
-	}
-	if (blob[0x11] == 0 || blob[0x12] > 90 || blob[0x13] > 1 ||
-		blob[0x14] > 1 || blob[0x15] > 1 || blob[0x16] > 1 ||
-		blob[0x17] > 1 || telemetry_read_u16_be(blob + 0x18) > 999 ||
-		blob[0x1A] > 7 || blob[0x1B] > 7 || blob[0x1C] > 1 ||
-		blob[0x1D] > 1 || blob[0x1E] > 3 || blob[0x1F] > 1 ||
-		telemetry_read_u16_be(blob + 0x20) > 999 ||
-		!telemetry_value_in_range_u16(telemetry_read_u16_be(blob + 0x22), 1, 999) ||
-		telemetry_read_u16_be(blob + 0x24) > 90)
-		return 0;
-
-	for (i = 0; i < 7; ++i)
-	{
-		if (blob[0x26 + i] > 1)
-			return 0;
-	}
-
-	for (i = 0; i < 6; ++i)
-	{
-		minimum = telemetry_read_u16_be(blob + 0xAB + ((uint16_t)i * 2u));
-		maximum = telemetry_read_u16_be(blob + 0xB7 + ((uint16_t)i * 2u));
-		if (i < 4)
-		{
-			if (!telemetry_value_in_range_u16(minimum, 1, 999) ||
-				!telemetry_value_in_range_u16(maximum, 1, 999))
-				return 0;
-		}
-		else if (!telemetry_value_in_range_u16(minimum, 0, 90) ||
-				 !telemetry_value_in_range_u16(maximum, 0, 90))
-		{
-			return 0;
-		}
-		if (minimum > maximum)
-			return 0;
-	}
-
-	if (blob[0xC3] > 1 || blob[0xC4] > 90)
-		return 0;
-
-	/* app.py's no-PIN option intentionally writes all 20 PIN bytes as zero. */
-	if (blob[0xD4] == 0)
-	{
-		for (i = 0xC5; i <= 0xD8; ++i)
-		{
-			if (blob[i] != 0)
-				return 0;
-		}
-		return 1;
-	}
-	if (blob[0xD4] != 1 || telemetry_read_u16_be(blob + 0xC5) > 999 ||
-		telemetry_read_u16_be(blob + 0xC7) > 999 ||
-		telemetry_read_u16_be(blob + 0xCC) > 999 ||
-		!telemetry_value_in_range_u16(telemetry_read_u16_be(blob + 0xD0), 1, 999) ||
-		blob[0xD2] > 1 || blob[0xD3] > 1 || blob[0xD5] > 1 ||
-		!telemetry_value_in_range_u16(blob[0xD6], 1, 99))
-		return 0;
-
-	/* The web intentionally follows app.py and clears transient PIN state. */
-	if (telemetry_read_u16_be(blob + 0xC9) != 0 || blob[0xCB] != 0 ||
-		blob[0xCE] != 0 || blob[0xCF] != 0 || blob[0xD7] != 0 || blob[0xD8] != 0)
-		return 0;
-	return 1;
+    uint8_t xdata i;
+    uint8_t xdata offset;
+    uint16_t xdata minimum, maximum;
+    if (blob[0] != eeprom_init_val || blob[0x11] == 0) return 0;
+    for (i=1; i<17; i+=4) {
+        /* Public times are uint32 BE, but the accepted range is only1..999. */
+        if (blob[i] || blob[i+1]) return 0;
+        minimum=telemetry_read_u16_be(blob+i+2);
+        if (!minimum || minimum>999) return 0;
+    }
+    for(i=0;i<sizeof(telemetry_byte_caps);i+=2)
+        if(blob[telemetry_byte_caps[i]]>telemetry_byte_caps[i+1]) return 0;
+    for(i=0;i<3;++i)
+        if(telemetry_read_u16_be(blob+telemetry_word_caps[i])>999) return 0;
+    if(!telemetry_read_u16_be(blob+0x22) || telemetry_read_u16_be(blob+0x24)>90) return 0;
+    for(i=0;i<6;++i) {
+        offset=i*2;
+        minimum=telemetry_read_u16_be(blob+0xAB+offset);
+        maximum=telemetry_read_u16_be(blob+0xB7+offset);
+        if(minimum>maximum) return 0;
+        if(i<4) { if(!minimum || maximum>999) return 0; }
+        else if(maximum>90) return 0;
+    }
+    /* no-PIN is a canonical all-zero block, not just a disabled flag. */
+    if(!blob[0xD4]) {
+        for(i=0xC5;i<=0xD8;++i) if(blob[i]) return 0;
+        return 1;
+    }
+    if(blob[0xD4]!=1 || blob[0xD2]>1 || blob[0xD3]>1 || blob[0xD5]>1 ||
+       !blob[0xD6] || blob[0xD6]>99 || !telemetry_read_u16_be(blob+0xD0)) return 0;
+    for(i=3;i<sizeof(telemetry_word_caps);++i)
+        if(telemetry_read_u16_be(blob+telemetry_word_caps[i])>999) return 0;
+    if(telemetry_read_u16_be(blob+0xC9) || blob[0xCB] || blob[0xCE] ||
+       blob[0xCF] || blob[0xD7] || blob[0xD8]) return 0;
+    return 1;
 }
 
 static void telemetry_schedule_config_response(uint8_t command, uint8_t sequence,
@@ -466,10 +431,9 @@ static void telemetry_schedule_config_response(uint8_t command, uint8_t sequence
 
 static void telemetry_build_config_response(void)
 {
-	uint8_t index;
-	uint8_t length = telemetry_response_with_config ? TELEMETRY_CONFIG_SIZE : 0;
-	uint16_t crc = 0xFFFFu;
-	uint8_t xdata *config_data = (uint8_t xdata *)&eData;
+	uint8_t xdata index;
+	uint8_t xdata length = telemetry_response_with_config ? TELEMETRY_CONFIG_SIZE : 0;
+	uint16_t xdata crc = 0xFFFFu;
 
 	telemetry_tx_length = 0;
 	telemetry_buffer_overflow = 0;
@@ -484,8 +448,8 @@ static void telemetry_build_config_response(void)
 	crc = telemetry_crc16_update(crc, length);
 	for (index = 0; index < length; ++index)
 	{
-		telemetry_append_char(config_data[index]);
-		crc = telemetry_crc16_update(crc, config_data[index]);
+		telemetry_append_char(AP_EEPROM_RAM_Read(index));
+		crc = telemetry_crc16_update(crc, AP_EEPROM_RAM_Read(index));
 	}
 	telemetry_append_char((uint8_t)(crc >> 8));
 	telemetry_append_char((uint8_t)crc);
@@ -493,22 +457,20 @@ static void telemetry_build_config_response(void)
 
 static uint8_t telemetry_local_editable(uint8_t index)
 {
-    uint8_t xdata *current = (uint8_t xdata *)&eData;
     return (index >= 1 && index <= 0x10) || index == 0x15 || index == 0x16 ||
-        (index == 0x12 && current[0xC3] == 1 && (current[0x29] == 1 || current[0x17] == 1)) ||
-        (index == 0xC4 && current[0xC3] == 1 && (current[0x29] == 1 || current[0x17] == 0)) ||
-        (index == 0x13 && current[0x27] == 1) ||
-        (index == 0x14 && current[0x28] == 1) ||
-        (index == 0x1D && current[0x2B] == 1) ||
-        (index == 0x17 && current[0x29] == 1) ||
-        (index == 0x1C && current[0x2A] == 1);
+        (index == 0x12 && AP_EEPROM_RAM_Read(0xC3) == 1 && (AP_EEPROM_RAM_Read(0x29) == 1 || AP_EEPROM_RAM_Read(0x17) == 1)) ||
+        (index == 0xC4 && AP_EEPROM_RAM_Read(0xC3) == 1 && (AP_EEPROM_RAM_Read(0x29) == 1 || AP_EEPROM_RAM_Read(0x17) == 0)) ||
+        (index == 0x13 && AP_EEPROM_RAM_Read(0x27) == 1) ||
+        (index == 0x14 && AP_EEPROM_RAM_Read(0x28) == 1) ||
+        (index == 0x1D && AP_EEPROM_RAM_Read(0x2B) == 1) ||
+        (index == 0x17 && AP_EEPROM_RAM_Read(0x29) == 1) ||
+        (index == 0x1C && AP_EEPROM_RAM_Read(0x2A) == 1);
 }
 
 static uint8_t telemetry_apply_local_settings(void)
 {
-    uint8_t index;
-    uint8_t xdata *current = (uint8_t xdata *)&eData;
-    uint32_t value;
+    uint8_t xdata index;
+    uint32_t xdata value;
     if (password_remote_state() != 0) return 0;
     /* Ignore every non-local byte from the client. Validate against current limits,
      * and never copy passwords, elapsed counters, menu permissions or relay setup. */
@@ -516,8 +478,8 @@ static uint8_t telemetry_apply_local_settings(void)
         if (!telemetry_local_editable(index)) {
             /* A stale client must not report success for a now-hidden menu. */
             if (((index >= 0x12 && index <= 0x17) || index == 0x1C ||
-                 index == 0x1D || index == 0xC4) && telemetry_rx_payload[index] != current[index]) return 0;
-            telemetry_rx_payload[index] = current[index];
+                 index == 0x1D || index == 0xC4) && telemetry_rx_payload[index] != AP_EEPROM_RAM_Read(index)) return 0;
+            telemetry_rx_payload[index] = AP_EEPROM_RAM_Read(index);
         }
     }
     /* Legacy validator expects cleared PIN state. Clear only the validation copy;
@@ -526,107 +488,71 @@ static uint8_t telemetry_apply_local_settings(void)
     if (!telemetry_config_blob_is_valid(telemetry_rx_payload)) return 0;
     for (index = 0; index < 4; ++index) {
         value = telemetry_read_u32_be(telemetry_rx_payload + 1u + ((uint16_t)index * 4u));
-        if (value < telemetry_read_u16_be(current + 0xABu + index * 2u) ||
-            value > telemetry_read_u16_be(current + 0xB7u + index * 2u)) return 0;
+        if (value < AP_EEPROM_RAM_Read16(0xABu + index * 2u) ||
+            value > AP_EEPROM_RAM_Read16(0xB7u + index * 2u)) return 0;
     }
-    if (telemetry_rx_payload[0xC4] < telemetry_read_u16_be(current + 0xB3) ||
-        telemetry_rx_payload[0xC4] > telemetry_read_u16_be(current + 0xBF) ||
-        telemetry_rx_payload[0x12] < telemetry_read_u16_be(current + 0xB5) ||
-        telemetry_rx_payload[0x12] > telemetry_read_u16_be(current + 0xC1)) return 0;
+    if (telemetry_rx_payload[0xC4] < AP_EEPROM_RAM_Read16(0xB3) ||
+        telemetry_rx_payload[0xC4] > AP_EEPROM_RAM_Read16(0xBF) ||
+        telemetry_rx_payload[0x12] < AP_EEPROM_RAM_Read16(0xB5) ||
+        telemetry_rx_payload[0x12] > AP_EEPROM_RAM_Read16(0xC1)) return 0;
     for (index = 0; index < TELEMETRY_CONFIG_SIZE; ++index)
-        if (telemetry_local_editable(index)) current[index] = telemetry_rx_payload[index];
+        if (telemetry_local_editable(index)) AP_EEPROM_RAM_Write(index, telemetry_rx_payload[index]);
     AP_EEPROM_Commit();
     return 1;
 }
 
 static void telemetry_finish_config_command(void)
 {
-	uint8_t index;
-	uint8_t xdata *config_data = (uint8_t xdata *)&eData;
-
-	if (telemetry_pending_command == TELEMETRY_COMMAND_GET)
-	{
-		telemetry_schedule_config_response(telemetry_pending_command,
-			telemetry_pending_sequence, TELEMETRY_STATUS_OK, 1, 0);
-	}
-    else if (telemetry_pending_command == TELEMETRY_COMMAND_UNLOCK)
-    {
-        telemetry_schedule_config_response(telemetry_pending_command, telemetry_pending_sequence,
-            password_remote_unlock(telemetry_rx_payload[0], ((uint16_t)telemetry_rx_payload[1] << 8) | telemetry_rx_payload[2]), 0, 0);
-        telemetry_rx_payload[0] = telemetry_rx_payload[1] = telemetry_rx_payload[2] = 0;
+    uint8_t xdata index;
+    uint8_t xdata status = TELEMETRY_STATUS_BAD_FRAME;
+    uint8_t xdata with_config = 0;
+    uint8_t xdata reset = 0;
+    switch(telemetry_pending_command) {
+    case TELEMETRY_COMMAND_GET:
+        status=TELEMETRY_STATUS_OK; with_config=1; break;
+    case TELEMETRY_COMMAND_UNLOCK:
+        status=password_remote_unlock(telemetry_rx_payload[0],
+            ((uint16_t)telemetry_rx_payload[1]<<8)|telemetry_rx_payload[2]);
+        telemetry_rx_payload[0]=telemetry_rx_payload[1]=telemetry_rx_payload[2]=0;
+        break;
+    case TELEMETRY_COMMAND_STOP:
+        status=controller_set_stopped(telemetry_rx_payload[0]) ? TELEMETRY_STATUS_OK : TELEMETRY_STATUS_BAD_CONFIG;
+        break;
+    case TELEMETRY_COMMAND_SAFETY:
+        status=safety_set(telemetry_rx_payload[0],telemetry_rx_payload[1],telemetry_rx_payload[2],telemetry_rx_payload[3]) ? TELEMETRY_STATUS_OK : TELEMETRY_STATUS_BAD_CONFIG;
+        break;
+    case TELEMETRY_COMMAND_THERMAL:
+        status=thermal_set(telemetry_rx_payload[0],telemetry_rx_payload[1],telemetry_rx_payload[2],telemetry_rx_payload[3]) ? TELEMETRY_STATUS_OK : TELEMETRY_STATUS_BAD_CONFIG;
+        break;
+    case TELEMETRY_COMMAND_TRIGGER:
+        status=trigger_set(telemetry_rx_payload[0],telemetry_rx_payload[1]) ? TELEMETRY_STATUS_OK : TELEMETRY_STATUS_BAD_CONFIG;
+        break;
+    case TELEMETRY_COMMAND_MODE:
+        status=mode_select_app(telemetry_rx_payload[0]) ? TELEMETRY_STATUS_OK : TELEMETRY_STATUS_BAD_CONFIG;
+        break;
+    case TELEMETRY_COMMAND_SET_LOCAL:
+        index=telemetry_apply_local_settings();
+        status=index ? TELEMETRY_STATUS_OK : TELEMETRY_STATUS_BAD_CONFIG;
+        reset=index; break;
+    case TELEMETRY_COMMAND_SET:
+        status=TELEMETRY_STATUS_BAD_CONFIG;
+        if(telemetry_rx_payload[0]==0xE3) {
+            if(usage_renew_apply(telemetry_rx_payload)) {
+                status=TELEMETRY_STATUS_OK; reset=usage_reset_required;
+            }
+        } else if(telemetry_config_blob_is_valid(telemetry_rx_payload)) {
+            for(index=0;index<TELEMETRY_CONFIG_SIZE;++index)
+                AP_EEPROM_RAM_Write(index,telemetry_rx_payload[index]);
+            AP_EEPROM_Commit();
+            status=TELEMETRY_STATUS_OK; reset=1;
+        }
+        break;
+    default: break;
     }
-    else if (telemetry_pending_command == TELEMETRY_COMMAND_STOP)
-    {
-        telemetry_schedule_config_response(telemetry_pending_command,
-            telemetry_pending_sequence, controller_set_stopped(telemetry_rx_payload[0]) ?
-            TELEMETRY_STATUS_OK : TELEMETRY_STATUS_BAD_CONFIG, 0, 0);
-    }
-    else if (telemetry_pending_command == TELEMETRY_COMMAND_SAFETY)
-    {
-        telemetry_schedule_config_response(telemetry_pending_command,
-            telemetry_pending_sequence, safety_set(telemetry_rx_payload[0],telemetry_rx_payload[1],
-            telemetry_rx_payload[2],telemetry_rx_payload[3]) ?
-            TELEMETRY_STATUS_OK : TELEMETRY_STATUS_BAD_CONFIG, 0, 0);
-    }
-    else if (telemetry_pending_command == TELEMETRY_COMMAND_THERMAL)
-    {
-        telemetry_schedule_config_response(telemetry_pending_command,
-            telemetry_pending_sequence, thermal_set(telemetry_rx_payload[0],telemetry_rx_payload[1],
-            telemetry_rx_payload[2],telemetry_rx_payload[3]) ?
-            TELEMETRY_STATUS_OK : TELEMETRY_STATUS_BAD_CONFIG, 0, 0);
-    }
-    else if (telemetry_pending_command == TELEMETRY_COMMAND_TRIGGER)
-    {
-        telemetry_schedule_config_response(telemetry_pending_command,
-            telemetry_pending_sequence, trigger_set(telemetry_rx_payload[0],telemetry_rx_payload[1]) ?
-            TELEMETRY_STATUS_OK : TELEMETRY_STATUS_BAD_CONFIG, 0, 0);
-    }
-	else if (telemetry_pending_command == TELEMETRY_COMMAND_MODE)
-	{
-		telemetry_schedule_config_response(telemetry_pending_command,
-			telemetry_pending_sequence, mode_select_app(telemetry_rx_payload[0]) ?
-			TELEMETRY_STATUS_OK : TELEMETRY_STATUS_BAD_CONFIG, 0, 0);
-	}
-    else if (telemetry_pending_command == TELEMETRY_COMMAND_SET_LOCAL)
-    {
-        index = telemetry_apply_local_settings();
-        telemetry_schedule_config_response(telemetry_pending_command,
-            telemetry_pending_sequence, index ? TELEMETRY_STATUS_OK : TELEMETRY_STATUS_BAD_CONFIG, 0, index);
-    }
-	else if (telemetry_pending_command == TELEMETRY_COMMAND_SET)
-	{
-		if (telemetry_rx_payload[0] == 0xE3)
-		{
-			index = usage_renew_apply(telemetry_rx_payload);
-			telemetry_schedule_config_response(telemetry_pending_command,
-				telemetry_pending_sequence, index ? TELEMETRY_STATUS_OK : TELEMETRY_STATUS_BAD_CONFIG,
-				0, index ? usage_reset_required : 0);
-		}
-		else if (!telemetry_config_blob_is_valid(telemetry_rx_payload))
-		{
-			telemetry_schedule_config_response(telemetry_pending_command,
-				telemetry_pending_sequence, TELEMETRY_STATUS_BAD_CONFIG, 0, 0);
-		}
-		else
-		{
-			for (index = 0; index < TELEMETRY_CONFIG_SIZE; ++index)
-			{
-				config_data[index] = telemetry_rx_payload[index];
-			}
-			/* One erase/write operation matches app.py's complete EEPROM update. */
-			AP_EEPROM_Commit();
-			telemetry_schedule_config_response(telemetry_pending_command,
-				telemetry_pending_sequence, TELEMETRY_STATUS_OK, 0, 1);
-		}
-	}
-	else
-	{
-		telemetry_schedule_config_response(telemetry_pending_command,
-			telemetry_pending_sequence, TELEMETRY_STATUS_BAD_FRAME, 0, 0);
-	}
-	telemetry_command_pending = 0;
-	telemetry_pending_command = 0;
-	telemetry_pending_sequence = 0;
+    telemetry_schedule_config_response(telemetry_pending_command,telemetry_pending_sequence,status,with_config,reset);
+    telemetry_command_pending=0;
+    telemetry_pending_command=0;
+    telemetry_pending_sequence=0;
 }
 
 static void telemetry_process_command_byte(uint8_t value)
@@ -875,7 +801,7 @@ static void telemetry_rx_enqueue(uint8_t value)
 	telemetry_rx_head = next;
 }
 
-void telemetry_UART1_ISR(void) interrupt INT_NO_UART1
+void telemetry_UART1_ISR(void) MS51_ISR(INT_NO_UART1)
 {
 	uint8_t saved_sfrs;
 

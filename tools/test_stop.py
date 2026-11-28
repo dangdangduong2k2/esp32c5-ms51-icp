@@ -6,8 +6,7 @@ import re
 import subprocess
 import tempfile
 
-root = Path(__file__).resolve().parents[1]
-mcu = root / 'MS51_code/260502 add PIN'
+from ms51_test_support import ROOT as root, MCU as mcu
 source = (mcu / 'main.c').read_text(encoding='utf-8')
 uart = (mcu / 'telemetry.c').read_text(encoding='utf-8')
 header = (mcu / 'header.h').read_text(encoding='utf-8')
@@ -15,7 +14,7 @@ gpio = (mcu / 'gpio_manager.c').read_text(encoding='utf-8')
 display = (mcu / 'library/TM1650_multi.c').read_text(encoding='utf-8')
 
 def function(text, name):
-    match = re.search(r'^[^\n]*\b' + name + r'\([^;\n]*\)\s*\{', text, re.M)
+    match = re.search(r'^(?:static\s+)?(?:void|int|bool|uint8_t|uint16_t|uint32_t|const char code \*)\s*' + name + r'\([^;{}]*\)\s*\{', text, re.M)
     assert match, name
     start, cursor, depth = match.start(), match.end(), 1
     while depth:
@@ -23,7 +22,7 @@ def function(text, name):
         cursor += 1
     return text[start:cursor] + '\n'
 
-config = header[header.index('struct eeprom_type'):header.index('} eData;') + len('} eData;')]
+config = header[header.index('struct eeprom_type'):header.index('} xdata eData;') + len('} xdata eData;')]
 prefix = r'''
 #include <stdint.h>
 #include <stddef.h>
@@ -111,6 +110,8 @@ void telemetry_update(void) {uart_calls++;}
 void password_request_clear(void) {eData.pin_request=0;}
 void password_request_set(void) {eData.pin_request=1;}
 '''
+flash = (mcu/'library/Data_Flash.c').read_text()
+prefix += 'uint8_t xdata *page_buffer=(uint8_t xdata *)&eData;\n'+flash[flash.index('#ifdef __SDCC'):flash.index('void AP_EEPROM_Init')]
 prefix += gpio[gpio.index('#define RL_OUTPUT_LEVEL'):]
 production = ''.join(function(source, name) for name in [
     'relay3_refresh','relay3_request','default_state','display_set_enable',
@@ -122,7 +123,7 @@ production += function(source, 'switch_program').replace('void switch_program(',
 production += ''.join(function(source,name) for name in ['password_period_to_hours',
     'password_backup_target_count','password_request_target_count','password_period_tick_max',
     'password_period_tick_reset','password_periodic_update'])
-main = source[source.index('void main()'):]
+main = source[source.index('void main(void)'):]
 iteration = main[main.index('\t\tADC_update();'):main.index('\t\tswitch (program)')]
 production += 'void loop_step(void) {\n'+iteration.replace('continue;', 'return;')+'}\n'
 history_start=source.index('\n\tif (hcf_mode_timeout)\n',source.index('void countdown_timer'))
@@ -143,7 +144,7 @@ uint8_t telemetry_rx_payload[217];
 uint8_t EA=1;
 #define USAGE_RECEIPT_MARK 0xA9u
 #define eeprom_init_val 2
-#define USAGE_READ_SAVED(i) ((const uint8_t*)&saved)[i]
+#define USAGE_READ_SAVED(i) ((const uint8_t*)&saved)[AP_EEPROM_RAM_Offset(i)]
 uint8_t response_command,response_status,response_sequence;
 uint16_t telemetry_tx_length;
 uint8_t telemetry_buffer_overflow,telemetry_tx_buffer[TELEMETRY_TX_BUFFER_SIZE];
@@ -293,7 +294,7 @@ int main(void) {
 '''
 
 # The stopped path precedes EVERY logical counter but still services UART/WDT.
-main = source[source.index('void main()'):]
+main = source[source.index('void main(void)'):]
 stop_branch = main.index('if (controller_stopped) {')
 assert main.index('if (!eData.shutdown && eData.try_time != 0)') > stop_branch
 assert main.index('password_periodic_update();') > stop_branch
@@ -305,5 +306,5 @@ with tempfile.TemporaryDirectory(prefix='ms51-stop-', dir=os.environ.get('MS51_T
     p = Path(directory)
     (p/'stop.c').write_text(prefix+production+protocol, encoding='utf-8')
     binary = p/('stop.exe' if os.name=='nt' else 'stop')
-    subprocess.run([os.environ.get('CC','gcc'),'-std=c99','-Wall','-Wextra','-Werror',str(p/'stop.c'),'-o',str(binary)],check=True)
+    subprocess.run([os.environ.get('CC','gcc'),'-D__SDCC','-std=c99','-Wall','-Wextra','-Werror',str(p/'stop.c'),'-o',str(binary)],check=True)
     subprocess.run([str(binary)],check=True)

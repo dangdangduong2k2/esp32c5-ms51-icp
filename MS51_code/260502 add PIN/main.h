@@ -1,3 +1,4 @@
+#include "compiler_compat.h"
 #include "MS51_32K.h"
 #include "delay.c"
 #include "Function_System.c"

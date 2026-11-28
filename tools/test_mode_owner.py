@@ -2,8 +2,8 @@
 """Run the MS51 mode ownership logic with a host C compiler (CC or gcc)."""
 from pathlib import Path
 import os, subprocess, tempfile
-root=Path(__file__).resolve().parents[1]
-source=(root/'MS51_code/260502 add PIN/main.c').read_text(encoding='utf-8')
+from ms51_test_support import ROOT as root, MCU as mcu
+source=(mcu/'main.c').read_text(encoding='utf-8')
 start=source.index('static uint8_t mode_owner_valid')
 end=source.index('/* Persisted STOP',start)
 prefix = """

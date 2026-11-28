@@ -11,9 +11,13 @@
 /******************************************************************************/
 /*                         Keil C51 include files                            */
 /******************************************************************************/
+#ifdef __SDCC
+#define _nop_() __asm nop __endasm
+#else
 #include <intrins.h>
-#include <stdio.h>
 #include <absacc.h>
+#endif
+#include <stdio.h>
 #include <string.h>
 /******************************************************************************/
 /******************************************************************************/
@@ -362,10 +366,10 @@
 /********SFR PAGE 0*************/
 /**** RCTRIM1  85H  PAGE 0 TA protect register ****/
 #define set_RCTRIM1_HIRC24               SFRS=0;BIT_TMP=EA;EA=0;TA=0xAA;TA=0x55;RCTRIM1|=0x10;EA=BIT_TMP
-#define set_RCTRIM1_HIRCTRIM.0           SFRS=0;BIT_TMP=EA;EA=0;TA=0xAA;TA=0x55;RCTRIM1|=0x01;EA=BIT_TMP
+#define set_RCTRIM1_HIRCTRIM_0           SFRS=0;BIT_TMP=EA;EA=0;TA=0xAA;TA=0x55;RCTRIM1|=0x01;EA=BIT_TMP
 
 #define clr_RCTRIM1_HIRC24               SFRS=0;BIT_TMP=EA;EA=0;TA=0xAA;TA=0x55;RCTRIM1&=0xEF;EA=BIT_TMP
-#define clr_RCTRIM1_HIRCTRIM.0           SFRS=0;BIT_TMP=EA;EA=0;TA=0xAA;TA=0x55;RCTRIM1&=0xFE;EA=BIT_TMP
+#define clr_RCTRIM1_HIRCTRIM_0           SFRS=0;BIT_TMP=EA;EA=0;TA=0xAA;TA=0x55;RCTRIM1&=0xFE;EA=BIT_TMP
 
 /**** TMOD  89H  PAGE 0 ****/
 /**** CKCON  8EH  PAGE 0 ****/
@@ -1151,12 +1155,12 @@
 #define clr_EIPH_PI2CH                   SFRS=0;EIPH&=0xFE
 
 /**** PWM0DTEN  F9H  PAGE 0 TA protect register ****/
-#define set_PWM0DTEN_PWM0DTCNT.8         SFRS=0;BIT_TMP=EA;EA=0;TA=0xAA;TA=0x55;PWM0DTEN|=0x10;EA=BIT_TMP
+#define set_PWM0DTEN_PWM0DTCNT_8         SFRS=0;BIT_TMP=EA;EA=0;TA=0xAA;TA=0x55;PWM0DTEN|=0x10;EA=BIT_TMP
 #define set_PWM0DTEN_PDT45EN             SFRS=0;BIT_TMP=EA;EA=0;TA=0xAA;TA=0x55;PWM0DTEN|=0x04;EA=BIT_TMP
 #define set_PWM0DTEN_PDT23EN             SFRS=0;BIT_TMP=EA;EA=0;TA=0xAA;TA=0x55;PWM0DTEN|=0x02;EA=BIT_TMP
 #define set_PWM0DTEN_PDT01EN             SFRS=0;BIT_TMP=EA;EA=0;TA=0xAA;TA=0x55;PWM0DTEN|=0x01;EA=BIT_TMP
 
-#define clr_PWM0DTEN_PWM0DTCNT.8         SFRS=0;BIT_TMP=EA;EA=0;TA=0xAA;TA=0x55;PWM0DTEN&=0xEF;EA=BIT_TMP
+#define clr_PWM0DTEN_PWM0DTCNT_8         SFRS=0;BIT_TMP=EA;EA=0;TA=0xAA;TA=0x55;PWM0DTEN&=0xEF;EA=BIT_TMP
 #define clr_PWM0DTEN_PDT45EN             SFRS=0;BIT_TMP=EA;EA=0;TA=0xAA;TA=0x55;PWM0DTEN&=0xFB;EA=BIT_TMP
 #define clr_PWM0DTEN_PDT23EN             SFRS=0;BIT_TMP=EA;EA=0;TA=0xAA;TA=0x55;PWM0DTEN&=0xFD;EA=BIT_TMP
 #define clr_PWM0DTEN_PDT01EN             SFRS=0;BIT_TMP=EA;EA=0;TA=0xAA;TA=0x55;PWM0DTEN&=0xFE;EA=BIT_TMP

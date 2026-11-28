@@ -1,5 +1,11 @@
 # MS51 application image
 
+The new standalone SDCC STOP/START test image is
+[`releases/MS51-STOP-SDCC-R1.hex`](releases/MS51-STOP-SDCC-R1.hex).
+See [build instructions and validation](../docs/ms51-sdcc/README.md).
+It has software/simulator validation but has not yet been flashed or tested
+on physical hardware. The existing embedded `ms51_app.bin` is unchanged.
+
 Place the raw APROM image at `firmware/ms51_app.bin`, then run `idf.py build`.
 The embedded image must start at MS51 APROM address `0x0000`; gaps must be
 filled with `0xFF`. The web uploader separately accepts either BIN or Intel HEX.

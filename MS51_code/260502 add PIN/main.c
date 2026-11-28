@@ -1,7 +1,8 @@
 #define version 10 // 1.0
 #include "main.h"
 
-bool adjust_parameter(uint32_t *parameter, uint32_t min, uint32_t max, uint8_t btnDOWN, uint8_t btnUP, bool rotate, uint8_t step)
+bool adjust_parameter(uint32_t xdata * xdata parameter, uint32_t xdata min, uint32_t xdata max,
+                      uint8_t xdata btnDOWN, uint8_t xdata btnUP, uint8_t xdata rotate, uint8_t xdata step)
 {
 	bool change = false;
 	if (button_released(btnDOWN))
@@ -93,7 +94,7 @@ void display_3digit(uint16_t num)
 	num %= 1000;
 	TM1650_write_n_bytes(&RED, 3, num_hex[num % 10], num_hex[(num / 10) % 10], num_hex[(num / 100) % 10]);
 }
-void display_string(uint8_t idx, uint8_t *s)
+void display_string(uint8_t idx, const char code *s)
 {
 	switch (idx)
 	{
@@ -107,9 +108,9 @@ void display_string(uint8_t idx, uint8_t *s)
 		break;
 	}
 }
-void display_float(uint8_t idx, uint16_t num)
+void display_float(uint8_t idx, uint16_t xdata num)
 {
-	uint8_t buf[3];
+	uint8_t xdata buf[3];
 	uint8_t i;
 	num %= 1000;
 	for (i = 0; i < 3; i++)
@@ -133,7 +134,7 @@ void display_float(uint8_t idx, uint16_t num)
 		break;
 	}
 }
-bool readButtonState(uint8_t btn)
+bool readButtonState(uint8_t btn) MS51_CALLBACK
 {
 	if (btn >= btnTotal)
 		return 0;
@@ -176,16 +177,10 @@ uint8_t password_request_mark_value(void)
 
 uint16_t password_period_to_hours(uint16_t period, uint8_t unit)
 {
-	uint32_t target = period;
-	if (unit)
-	{
-		target *= 24;
-	}
-	if (target > 65535UL)
-	{
-		target = 65535UL;
-	}
-	return (uint16_t)target;
+    if (!unit) return period;
+    /* 2730 * 24 fits uint16_t; every larger day value saturates as before. */
+    if (period > 2730u) return 65535u;
+    return (uint16_t)(period * 24u);
 }
 
 uint16_t password_request_target_count(void)
@@ -230,7 +225,7 @@ void eeprom_init(void)
 	bool update = false;
 	/* This target is configured for 32 KB APROM.  Keep the final 256 bytes as
 	 * EEPROM at 0x7F00 so the runtime layout exactly matches app.py. */
-	AP_EEPROM_Init(Flash_Total_32KB, Flash_Data_256B, (uint8_t *)&eData, sizeof(eData));
+	AP_EEPROM_Init(Flash_Total_32KB, Flash_Data_256B, (uint8_t xdata *)&eData, sizeof(eData));
 	if (eData.init != eeprom_init_val)
 	{
 		eData.init = eeprom_init_val;
@@ -454,14 +449,17 @@ void display_init(void)
 
 uint16_t adc_average(uint8_t chanel)
 {
-	uint32_t result = 0;
-	uint8_t i;
-	for (i = 3; i < adc_count_max; i++)
-	{
-		result += ADC_Result[chanel][i];
-	}
-	result /= (adc_count_max - 3);
-	return (uint16_t)result;
+    uint16_t result = 0;
+    uint16_t sample;
+    uint8_t i, saved_ea;
+    for (i = 3; i < adc_count_max; i++) {
+        /* Five 12-bit samples total at most 20475. Snapshot each ISR word. */
+        saved_ea = EA; EA = 0;
+        sample = ADC_Result[chanel][i];
+        EA = saved_ea;
+        result += sample;
+    }
+    return result / (adc_count_max - 3);
 }
 
 /* Keep the existing app command format; motor thresholds no longer replace SIG. */
@@ -702,8 +700,7 @@ uint8_t controller_set_stopped(uint8_t stopped)
 
 void ADC_update(void)
 {
-	static TICK_TYPE tick;
-	uint32_t result = 0;
+	static TICK_TYPE xdata tick;
 	switch_t state;
 
 
@@ -790,6 +787,15 @@ void switch_program(program_t pr)
 	hcf_mode_timeout = 0;
 	hcf_mode = false;
 	ticks_reset(&tick_hcf);
+}
+
+static void relay3_countdown_reload(void)
+{
+    countdown_RL3 = eData.time[ICE_FLUSH][progress_RL3];
+    if (eData.check_box[ICE_FLUSH_OP_TIME] && progress_RL3 == OP)
+        countdown_RL3 *= 10;
+    else
+        countdown_RL3 *= 600;
 }
 
 void countdown_timer(void)
@@ -933,31 +939,13 @@ void countdown_timer(void)
 					if (--countdown_RL3 == 0)
 					{ // dem du time OP chay Cl, du CL chay OP,reset OP CL time
 						progress_RL3 ^= 1;
-						if (eData.check_box[ICE_FLUSH_OP_TIME] && progress_RL3 == OP)
-						{
-							countdown_RL3 = eData.time[ICE_FLUSH][progress_RL3];
-							countdown_RL3 *= 10;
-						}
-						else
-						{
-							countdown_RL3 = eData.time[ICE_FLUSH][progress_RL3];
-							countdown_RL3 *= 600;
-						}
+						relay3_countdown_reload();
 					}
 				}
 				else
 				{
 					progress_RL3 = eData.first_progress2;
-					if (eData.check_box[ICE_FLUSH_OP_TIME] && progress_RL3 == OP)
-					{
-						countdown_RL3 = eData.time[ICE_FLUSH][progress_RL3];
-						countdown_RL3 *= 10;
-					}
-					else
-					{
-						countdown_RL3 = eData.time[ICE_FLUSH][progress_RL3];
-						countdown_RL3 *= 600;
-					}
+					relay3_countdown_reload();
 				}
 			}
 		}
@@ -966,16 +954,7 @@ void countdown_timer(void)
 			if (eData.DF)
 			{
 				progress_RL3 = eData.first_progress2;
-				if (eData.check_box[ICE_FLUSH_OP_TIME] && progress_RL3 == OP)
-				{
-					countdown_RL3 = eData.time[ICE_FLUSH][progress_RL3];
-					countdown_RL3 *= 10;
-				}
-				else
-				{
-					countdown_RL3 = eData.time[ICE_FLUSH][progress_RL3];
-					countdown_RL3 *= 600;
-				}
+				relay3_countdown_reload();
 			}
 		}
 		// 250326
@@ -1100,7 +1079,7 @@ void open_time_t(void)
 		open_time_is_sucess = 0;
 	}
 }
-uint32_t a,b;
+uint32_t xdata a,b;
 void countdown_init(void)
 {
 	TM1650_number(&GREEN, eData.time[program][OP]);
@@ -1133,16 +1112,7 @@ void countdown_init(void)
 		}
 		// 250326 init RL3 time = time xa da
 		progress_RL3 = eData.first_progress2;
-		if (eData.check_box[ICE_FLUSH_OP_TIME] && progress_RL3 == OP)
-		{
-			countdown_RL3 = eData.time[ICE_FLUSH][progress_RL3];
-			countdown_RL3 *= 10;
-		}
-		else
-		{
-			countdown_RL3 = eData.time[ICE_FLUSH][progress_RL3];
-			countdown_RL3 *= 600;
-		}
+		relay3_countdown_reload();
 	}
 	else if (switch_state == SW_ICE_FLUSH && !eData.hDF)
 	{
@@ -1271,7 +1241,7 @@ void password_adjust_update(void)
 	}
 }
 
-void password_input_display_init(uint8_t *label)
+void password_input_display_init(const char code *label)
 {
 	password_blink_state = 1;
 	ticks_reset(&password_blink_tick);
@@ -1304,6 +1274,7 @@ void password_display_ok(void)
 	Clear_WDT();
 }
 
+#ifndef __SDCC
 void password_display_error(void)
 {
 	TM1650_write_n_bytes_fixed(&GREEN, 3, sMap(SUB), sMap(SUB), sMap(SUB));
@@ -1311,6 +1282,7 @@ void password_display_error(void)
 	delay_ms(500);
 	Clear_WDT();
 }
+#endif
 
 void password_display_yes(void)
 {
@@ -1737,84 +1709,22 @@ void program_COOL(void)
 					}
 				}
 			}
-			if (enable_hcf_OP_timeout_sig && !enable_open_time)
-			{ // bo open time neu khach muon 15s mo rong khong bi ngat
-				if (!eData.DF)
-				{
-					if (tick_timeout(&tick_hcf, 15000))
-					{
-						hcf_mode_timeout = 0;
-						mode_END_disable = 1;
-						if (eData.mode == LCD)
-						{
-							countdown = 1;
-						}
-						else
-						{
-							switch (eData.on_time)
-							{
-							case 1:
-								countdown = (ST_OFFSET * 2 + 10);
-								break;
-							case 0:
-								countdown = ST_OFFSET;
-								break;
-							case 3:
-								countdown = (ST_OFFSET * 2 + 10);
-								break;
-							case 2:
-								countdown = ST_OFFSET;
-								break;
-							default:
-								break;
-							}
-						}
-						enable_hcf_OP_timeout_sig = 0;
-						ticks_reset(&tick_hcf);
-					}
-				}
-				else
-				{
-					if (progress_RL3 == CL)
-					{
-						if (tick_timeout(&tick_hcf, 15000))
-						{
-							hcf_mode_timeout = 0;
-							mode_END_disable = 1;
-							if (eData.mode == LCD)
-							{
-								countdown = 1;
-							}
-							else
-							{
-								switch (eData.on_time)
-								{
-								case 1:
-									countdown = (ST_OFFSET * 2 + 10);
-									break;
-								case 0:
-									countdown = ST_OFFSET;
-									break;
-								case 3:
-									countdown = (ST_OFFSET * 2 + 10);
-									break;
-								case 2:
-									countdown = ST_OFFSET;
-									break;
-								default:
-									break;
-								}
-							}
-							enable_hcf_OP_timeout_sig = 0;
-							ticks_reset(&tick_hcf);
-						}
-					}
-					else
-					{
-						ticks_reset(&tick_hcf);
-					}
-				}
-			}
+            if (enable_hcf_OP_timeout_sig && !enable_open_time) {
+                if (!eData.DF || progress_RL3 == CL) {
+                    if (tick_timeout(&tick_hcf, 15000)) {
+                        hcf_mode_timeout = 0;
+                        mode_END_disable = 1;
+                        if (eData.mode == LCD) countdown = 1;
+                        else switch (eData.on_time) {
+                        case 1: case 3: countdown = ST_OFFSET * 2 + 10; break;
+                        case 0: case 2: countdown = ST_OFFSET; break;
+                        default: break;
+                        }
+                        enable_hcf_OP_timeout_sig = 0;
+                        ticks_reset(&tick_hcf);
+                    }
+                } else ticks_reset(&tick_hcf);
+            }
 		}
 		else
 		{
@@ -1833,71 +1743,16 @@ void program_COOL(void)
 			RL1_ON();
 			RL2_ST_control(countdown < event_ST_on && countdown > event_ST_off);
 			break;
-		case LED:
-			switch (eData.on_time)
-			{
-			case 0:
-				if (0 < countdown && countdown <= ST_OFFSET)
-				{
-					RL1_ON();
-					mode_LED_on = 1;
-				}
-				else
-				{
-					RL1_OFF();
-					mode_LED_on = 0;
-				}
-
-				RL2_ST_LED_control(countdown <= event_ST_on && countdown > event_ST_off);
-				break;
-
-			case 1:
-				if (0 < countdown && countdown <= ST_OFFSET || (countdown > (ST_OFFSET + 10) && countdown <= (ST_OFFSET * 2 + 10)))
-				{
-					RL1_ON();
-					mode_LED_on = 1;
-				}
-				else
-				{
-					RL1_OFF();
-					mode_LED_on = 0;
-				}
-
-				RL2_ST_LED_control(countdown <= event_ST_on && countdown > event_ST_off);
-				break;
-
-			case 2:
-				if (0 < countdown && countdown <= ST_OFFSET)
-				{
-					RL1_ON();
-					mode_LED_on = 1;
-				}
-				else
-				{
-					RL1_OFF();
-					mode_LED_on = 0;
-				}
-
-				RL2_ST_LED_control((countdown <= event_ST_on && countdown > event_ST_off) || (countdown <= (event_ST_off - 10) && countdown > (event_ST_off - 10 - ST_OFFSET)));
-				break;
-
-			case 3:
-				if (0 < countdown && countdown <= ST_OFFSET || (countdown > (ST_OFFSET + 10) && countdown <= (ST_OFFSET * 2 + 10)))
-				{
-					RL1_ON();
-					mode_LED_on = 1;
-				}
-				else
-				{
-					RL1_OFF();
-					mode_LED_on = 0;
-				}
-				RL2_ST_LED_control((countdown <= event_ST_on && countdown > event_ST_off) || (countdown <= (event_ST_off - 10) && countdown > (event_ST_off - 10 - ST_OFFSET)));
-				break;
-			default:
-				break;
-			}
-			break;
+        case LED:
+            if (eData.on_time <= 3) {
+                if ((0 < countdown && countdown <= ST_OFFSET) ||
+                    ((eData.on_time & 1) && countdown > ST_OFFSET + 10 && countdown <= ST_OFFSET * 2 + 10)) {
+                    RL1_ON(); mode_LED_on = 1;
+                } else { RL1_OFF(); mode_LED_on = 0; }
+                RL2_ST_LED_control((countdown <= event_ST_on && countdown > event_ST_off) ||
+                    ((eData.on_time & 2) && countdown <= event_ST_off - 10 && countdown > event_ST_off - 10 - ST_OFFSET));
+            }
+            break;
 		default:
 			break;
 		}
@@ -1924,14 +1779,7 @@ void program_COOL(void)
 						}
 						else {
 							if(!is_delay){								
-								if (eData.check_box[ICE_FLUSH_OP_TIME] && progress_RL3 == OP) {
-									countdown_RL3 = eData.time[ICE_FLUSH][progress_RL3];
-									countdown_RL3 *= 10;
-								}
-								else {
-									countdown_RL3 = eData.time[ICE_FLUSH][progress_RL3];
-									countdown_RL3 *= 600;
-								}
+								relay3_countdown_reload();
 							}
 							else
 							{
@@ -2027,97 +1875,31 @@ void program_COOL(void)
 					RL2_OFF();
 				}
 			}
-			if (run_hcf_CL_timeout_sig)
-			{
-				a = (eData.time[COOL][CL] * 600) - ST_OFFSET;
-				b = (eData.time[COOL][CL] * 600);
-				switch (eData.mode)
-				{
-				case LCD:
-					RL1_OFF();
-					enable_hcf_CL_timeout_sig = 0;
-					run_hcf_CL_timeout_sig = 0;
-					ticks_reset(&tick_hcf);
-					break;
-				case LED:
-					switch (eData.on_time)
-					{
-					case 0:
-						if (a < countdown && countdown < b)
-						{
-							RL1_ON();
-						}
-						else
-						{
-							RL1_OFF();
-						}
-						if (countdown <= (eData.time[COOL][CL] * 600 - ST_OFFSET))
-						{
-							countdown = eData.time[COOL][CL] * 600;
-							enable_hcf_CL_timeout_sig = 0;
-							run_hcf_CL_timeout_sig = 0;
-							ticks_reset(&tick_hcf);
-						}
-						break;
-					case 1:
-						if (((eData.time[COOL][CL] * 600 - ST_OFFSET) < countdown && countdown < (eData.time[COOL][CL] * 600)) || ((eData.time[COOL][CL] * 600 - 2 * ST_OFFSET - 10) < countdown && countdown < (eData.time[COOL][CL] * 600 - ST_OFFSET - 10)))
-						{
-							RL1_ON();
-						}
-						else
-						{
-							RL1_OFF();
-						}
-						if (countdown <= (eData.time[COOL][CL] * 600 - 2 * ST_OFFSET - 10))
-						{
-							countdown = eData.time[COOL][CL] * 600;
-							enable_hcf_CL_timeout_sig = 0;
-							run_hcf_CL_timeout_sig = 0;
-							ticks_reset(&tick_hcf);
-						}
-						break;
-					case 2:
-						if ((eData.time[COOL][CL] * 600 - ST_OFFSET) < countdown && countdown < (eData.time[COOL][CL] * 600))
-						{
-							RL1_ON();
-						}
-						else
-						{
-							RL1_OFF();
-						}
-						if (countdown <= (eData.time[COOL][CL] * 600 - ST_OFFSET))
-						{
-							countdown = eData.time[COOL][CL] * 600;
-							enable_hcf_CL_timeout_sig = 0;
-							run_hcf_CL_timeout_sig = 0;
-							ticks_reset(&tick_hcf);
-						}
-						break;
-					case 3:
-						if (((eData.time[COOL][CL] * 600 - ST_OFFSET) < countdown && countdown < (eData.time[COOL][CL] * 600)) || ((eData.time[COOL][CL] * 600 - 2 * ST_OFFSET - 10) < countdown && countdown < (eData.time[COOL][CL] * 600 - ST_OFFSET - 10)))
-						{
-							RL1_ON();
-						}
-						else
-						{
-							RL1_OFF();
-						}
-						if (countdown <= (eData.time[COOL][CL] * 600 - 2 * ST_OFFSET - 10))
-						{
-							countdown = eData.time[COOL][CL] * 600;
-							enable_hcf_CL_timeout_sig = 0;
-							run_hcf_CL_timeout_sig = 0;
-							ticks_reset(&tick_hcf);
-						}
-						break;
-					default:
-						break;
-					}
-					break;
-				default:
-					break;
-				}
-			}
+            if (run_hcf_CL_timeout_sig) {
+                b = eData.time[COOL][CL] * 600;
+                a = b - ST_OFFSET;
+                switch (eData.mode) {
+                case LCD:
+                    RL1_OFF();
+                    enable_hcf_CL_timeout_sig = run_hcf_CL_timeout_sig = 0;
+                    ticks_reset(&tick_hcf);
+                    break;
+                case LED:
+                    if (eData.on_time <= 3) {
+                        if ((a < countdown && countdown < b) ||
+                            ((eData.on_time & 1) && b - 2 * ST_OFFSET - 10 < countdown && countdown < a - 10))
+                            RL1_ON();
+                        else RL1_OFF();
+                        if (countdown <= ((eData.on_time & 1) ? b - 2 * ST_OFFSET - 10 : a)) {
+                            countdown = b;
+                            enable_hcf_CL_timeout_sig = run_hcf_CL_timeout_sig = 0;
+                            ticks_reset(&tick_hcf);
+                        }
+                    }
+                    break;
+                default: break;
+                }
+            }
 			if (eData.DF && hcf_mode_timeout)
 			{
 				switch (progress_RL3)
@@ -2204,191 +1986,54 @@ void program_ICE_FLUSH(void)
 
 void program_SETTING(void)
 {
-	if (!eData.hDF)
-	{
-		if (!program_init)
-		{
-			program_init = true;
-			if (switch_state == SW_COOL)
-			{
-				if (eData.HCF)
-					display_num(OP, 0);
-				else
-					display_num(OP, eData.time[SET_MODE][OP]);
-			}
-			else if (switch_state == SW_ICE_FLUSH)
-				display_num(OP, eData.time[SET_MODE][OP]);
-			else if (switch_state == SW_IDLE)
-			{
-				if (eData.HCF)
-					display_num(OP, 0);
-				else
-					display_num(OP, eData.time[SET_MODE][OP]);
-			}
-			display_num(CL, eData.time[SET_MODE][CL]);
-			display_set_enable(CL, 1);
-			display_set_enable(OP, 1);
-			setting_timeout_refresh();
-			ticks_reset(&setting_tick);
-			setting_idx = CL;
-			setting_led_state = 1;
-
-			setting_increase = 0;
-			adj_const = 1;
-		}
-
-		if (tick_timeout(&setting_tick, 500))
-		{
-			if (setting_timeout)
-				--setting_timeout;
-			setting_led_state ^= 1;
-			display_set_enable(setting_idx, setting_led_state);
-		}
-
-		if (button_released(SET))
-		{
-			display_set_enable(setting_idx, 1);
-			setting_idx ^= 1;
-			if (switch_state == SW_COOL && eData.HCF)
-			{
-				if (setting_idx == OP)
-				{
-					setting_idx = CL;
-				}
-			}
-
-			display_set_enable(setting_idx, 0);
-			ticks_reset(&setting_tick);
-			setting_led_state = 0;
-			setting_timeout_refresh();
-		}
-
-		if (!button_active(DOWN) && !button_active(UP))
-		{
-			setting_increase = 0;
-			adj_const = 1;
-		}
-
-		if (adjust_parameter(&eData.time[SET_MODE][setting_idx], eData.time_min[SET_MODE][setting_idx], eData.time_max[SET_MODE][setting_idx], DOWN, UP, 0, adj_const))
-		{ //
-			if (++setting_increase == 20)
-				adj_const = 10;
-			else if (setting_increase == 40)
-			{
-				adj_const = 25;
-			}
-			if (switch_state == SW_COOL && eData.HCF && setting_idx == OP)
-			{
-				display_num(OP, 0);
-			}
-			else
-				display_num(setting_idx, eData.time[SET_MODE][setting_idx]);
-			if (setting_led_state == 0)
-			{
-				setting_led_state = 1;
-				display_set_enable(setting_idx, setting_led_state);
-			}
-			setting_timeout_refresh();
-			ticks_reset(&setting_tick);
-		}
-
-		if (SET_MODE != switch_state % 2)
-		{
-			SET_MODE = switch_state % 2;
-			program_init = false;
-		}
-
-		if (setting_timeout == 0)
-		{
-			display_set_enable(CL, 1);
-			display_set_enable(OP, 1);
-			switch_program(switch_state);
-			AP_EEPROM_Commit();
-		}
-	}
-	else
-	{
-		if (!program_init)
-		{
-			program_init = true;
-			if (eData.HCF)
-				display_num(OP, 0);
-			else
-				display_num(OP, eData.time[COOL][OP]);			
-			display_num(CL, eData.time[COOL][CL]);
-			display_set_enable(CL, 1);
-			display_set_enable(OP, 1);
-			setting_timeout_refresh();
-			ticks_reset(&setting_tick);
-			setting_idx = CL;
-			setting_led_state = 1;
-
-			setting_increase = 0;
-			adj_const = 1;
-		}
-
-		if (tick_timeout(&setting_tick, 500))
-		{
-			if (setting_timeout)
-				--setting_timeout;
-			setting_led_state ^= 1;
-			display_set_enable(setting_idx, setting_led_state);
-		}
-
-		if (button_released(SET))
-		{
-			display_set_enable(setting_idx, 1);
-			setting_idx ^= 1;
-			if (eData.HCF)
-			{
-				if (setting_idx == OP)
-				{
-					setting_idx = CL;
-				}
-			}
-
-			display_set_enable(setting_idx, 0);
-			ticks_reset(&setting_tick);
-			setting_led_state = 0;
-			setting_timeout_refresh();
-		}
-
-		if (!button_active(DOWN) && !button_active(UP))
-		{
-			setting_increase = 0;
-			adj_const = 1;
-		}
-
-		if (adjust_parameter(&eData.time[COOL][setting_idx], eData.time_min[COOL][setting_idx], eData.time_max[COOL][setting_idx], DOWN, UP, 0, adj_const))
-		{ //
-			if (++setting_increase == 20)
-				adj_const = 10;
-			else if (setting_increase == 40)
-			{
-				adj_const = 25;
-			}
-			if (eData.HCF && setting_idx == OP)
-			{
-				display_num(OP, 0);
-			}
-			else
-				display_num(setting_idx, eData.time[COOL][setting_idx]);
-			if (setting_led_state == 0)
-			{
-				setting_led_state = 1;
-				display_set_enable(setting_idx, setting_led_state);
-			}
-			setting_timeout_refresh();
-			ticks_reset(&setting_tick);
-		}
-		if (setting_timeout == 0)
-		{
-			display_set_enable(CL, 1);
-			display_set_enable(OP, 1);
-			switch_program(switch_state);
-			AP_EEPROM_Commit();
-		}
-	}
+    uint8_t time_mode = eData.hDF ? COOL : SET_MODE;
+    uint8_t hide_op = eData.HCF && (eData.hDF || switch_state == SW_COOL);
+    if (!program_init) {
+        program_init = true;
+        if (eData.hDF || switch_state == SW_COOL || switch_state == SW_IDLE)
+            display_num(OP, eData.HCF ? 0 : eData.time[time_mode][OP]);
+        else if (switch_state == SW_ICE_FLUSH)
+            display_num(OP, eData.time[time_mode][OP]);
+        display_num(CL, eData.time[time_mode][CL]);
+        display_set_enable(CL, 1); display_set_enable(OP, 1);
+        setting_timeout_refresh(); ticks_reset(&setting_tick);
+        setting_idx = CL; setting_led_state = 1;
+        setting_increase = 0; adj_const = 1;
+    }
+    if (tick_timeout(&setting_tick, 500)) {
+        if (setting_timeout) --setting_timeout;
+        setting_led_state ^= 1;
+        display_set_enable(setting_idx, setting_led_state);
+    }
+    if (button_released(SET)) {
+        display_set_enable(setting_idx, 1);
+        setting_idx ^= 1;
+        if (hide_op && setting_idx == OP) setting_idx = CL;
+        display_set_enable(setting_idx, 0);
+        ticks_reset(&setting_tick); setting_led_state = 0;
+        setting_timeout_refresh();
+    }
+    if (!button_active(DOWN) && !button_active(UP)) {
+        setting_increase = 0; adj_const = 1;
+    }
+    if (adjust_parameter(&eData.time[time_mode][setting_idx], eData.time_min[time_mode][setting_idx],
+                         eData.time_max[time_mode][setting_idx], DOWN, UP, 0, adj_const)) {
+        if (++setting_increase == 20) adj_const = 10;
+        else if (setting_increase == 40) adj_const = 25;
+        display_num(setting_idx, hide_op && setting_idx == OP ? 0 : eData.time[time_mode][setting_idx]);
+        if (setting_led_state == 0) {
+            setting_led_state = 1;
+            display_set_enable(setting_idx, setting_led_state);
+        }
+        setting_timeout_refresh(); ticks_reset(&setting_tick);
+    }
+    if (!eData.hDF && SET_MODE != switch_state % 2) {
+        SET_MODE = switch_state % 2; program_init = false;
+    }
+    if (setting_timeout == 0) {
+        display_set_enable(CL, 1); display_set_enable(OP, 1);
+        switch_program(switch_state); AP_EEPROM_Commit();
+    }
 }
 
 void display_adv_para(uint8_t idx)
@@ -2397,30 +2042,13 @@ void display_adv_para(uint8_t idx)
 	{
 	case set_FirstProgress:
 		if (switch_state == SW_ICE_FLUSH)
-		{
 			display_string(CL, "ON2");
-			if (setting_para == OP)
-			{
-				display_string(OP, " OP");
-			}
-			else
-			{
-				display_string(OP, " CL");
-			}
-		}
 		else
-		{
-
 			display_string(CL, "ON1");
-			if (setting_para == OP)
-			{
-				display_string(OP, " OP");
-			}
-			else
-			{
-				display_string(OP, " CL");
-			}
-		}
+		if (setting_para == OP)
+			display_string(OP, " OP");
+		else
+			display_string(OP, " CL");
 		break;
 	case set_ST:
 		display_string(CL, " St");
@@ -2429,29 +2057,13 @@ void display_adv_para(uint8_t idx)
 		break;
 	case set_DF:
 		if (switch_state == SW_ICE_FLUSH)
-		{
 			display_string(CL, "hdF");
-			if (setting_para == 1)
-			{
-				display_string(OP, " ON");
-			}
-			else
-			{
-				display_string(OP, "OFF");
-			}
-		}
 		else
-		{
 			display_string(CL, "dEF");
-			if (setting_para == 1)
-			{
-				display_string(OP, " ON");
-			}
-			else
-			{
-				display_string(OP, "OFF");
-			}
-		}
+		if (setting_para == 1)
+			display_string(OP, " ON");
+		else
+			display_string(OP, "OFF");
 		break;
 	case set_END:
 		display_string(CL, "End");
@@ -2760,10 +2372,10 @@ void display_history_data(void)
 }
 
 #define show_his_debounce_const 5
-uint8_t show_his_up_state = 0;
-uint8_t show_his_down_state = 0;
-uint8_t show_his_up_count = 0;
-uint8_t show_his_down_count = 0;
+uint8_t xdata show_his_up_state = 0;
+uint8_t xdata show_his_down_state = 0;
+uint8_t xdata show_his_up_count = 0;
+uint8_t xdata show_his_down_count = 0;
 
 void show_his_button_reset(void)
 {
@@ -2813,6 +2425,20 @@ bool show_his_button_pressed(uint8_t btn)
 		}
 	}
 	return false;
+}
+
+static void display_green_onoff(uint8_t on)
+{
+    if (on) TM1650_write_n_bytes_fixed(&GREEN, 3, sMap(N), sMap(O), sMap(OFF));
+    else TM1650_write_n_bytes_fixed(&GREEN, 3, sMap(F), sMap(F), sMap(O));
+}
+
+static void menu_commit(void)
+{
+    AP_EEPROM_Commit();
+    popup_timeout_refresh_4s();
+    lock_timeout_refresh();
+    button_reset(btnTotal);
 }
 
 void check_lock_and_setting(void)
@@ -2875,84 +2501,22 @@ void check_lock_and_setting(void)
 	{
 		if (program < SETTING)
 		{
-			if (eData.touch_num)
-			{
-				if (button_released(SET))
-				{
-					lock_timeout_refresh();
-					if (show_his)
-					{
-						show_his = 0;
-						list_data = 0;
-						popup_timeout = 1;
-						lock_timeout = 1;
-						return;
-					}
-					else
-					{
-						if (SET_press_timeout == 0)
-						{
-							SET_press_timeout = 10;
-						}
-						else
-						{
-							SET_press_timeout = 0;
-							SET_MODE = switch_state % 2;
-							switch_program(SETTING);
-							return;
-						}
-					}
-				}
-			}
-			else
-			{
-				if (button_released(SET))
-				{
-					lock_timeout_refresh();
-					if (show_his)
-					{
-						show_his = 0;
-						list_data = 0;
-						popup_timeout = 1;
-						lock_timeout = 1;
-						return;
-					}
-					else
-					{
-						SET_MODE = switch_state % 2;
-						switch_program(SETTING);
-						return;
-					}
-				}
-			}
-			if (button_released(DOWN))
-			{
-				lock_timeout_refresh();
-				if (show_his)
-				{
-					list_data--;
-					popup_timeout_refresh_4s();
-					if (list_data < 0)
-					{
-						list_data = HIS_MAX-1;
-					}
-				}
-				else
-				{
-					if (DOWN_press_timeout == 0)
-					{
-						DOWN_press_timeout = 10;
-						show_mode = 0;
-					}
-					else
-					{
-						DOWN_press_timeout = 0;
-						show_mode = 1;
-						popup_timeout_refresh_4s();
-					}
-				}
-			}
-			if (!show_his && button_hold(SET, 60) && !button_hold(UP,30) && !button_hold(DOWN,30))
+            if (button_released(SET)) {
+                lock_timeout_refresh();
+                if (eData.touch_num && SET_press_timeout == 0) SET_press_timeout = 10;
+                else {
+                    if (eData.touch_num) SET_press_timeout = 0;
+                    SET_MODE = switch_state % 2;
+                    switch_program(SETTING);
+                    return;
+                }
+            }
+            if (button_released(DOWN)) {
+                lock_timeout_refresh();
+                if (DOWN_press_timeout == 0) { DOWN_press_timeout = 10; show_mode = 0; }
+                else { DOWN_press_timeout = 0; show_mode = 1; popup_timeout_refresh_4s(); }
+            }
+			if (button_hold(SET, 60) && !button_hold(UP,30) && !button_hold(DOWN,30))
 			{ // 3s
 				SET_MODE = switch_state % 2;
 				switch_program(ADVANCE_SETTING);
@@ -2960,43 +2524,21 @@ void check_lock_and_setting(void)
 			}
 			if((eData.check_box[HIDE_MODE_HDF] && eData.hDF) || switch_state != SW_ICE_FLUSH)
 			{
-				if (button_released(UP) && eData.HCF)
-				{
-					if (show_his)
-					{
-						list_data++;
-						popup_timeout_refresh_4s();
-						if (list_data > (HIS_MAX-1))
-						{
-							list_data = 0;
-						}
-					}
-					lock_timeout_refresh();
-
-					if (UP_press_timeout == 0)
-					{
-						UP_press_timeout = 10;
-					}
-					else
-					{
-						UP_press_timeout = 0;
-
-						if (show_his == 0)
-						{
-							list_data = 0;
-							show_his = 1;
-							show_his_button_reset();
-						}
-						popup_timeout_refresh_4s();
-					}
-				}
+                if (button_released(UP) && eData.HCF) {
+                    lock_timeout_refresh();
+                    if (UP_press_timeout == 0) UP_press_timeout = 10;
+                    else {
+                        UP_press_timeout = 0; list_data = 0; show_his = 1;
+                        show_his_button_reset(); popup_timeout_refresh_4s();
+                    }
+                }
 
 				if (show_his)
 				{
 					display_history_data();
 					return;
 				}
-				if (!show_his && button_hold(UP, 180) && button_active_total() == 1)
+				if (button_hold(UP, 180) && button_active_total() == 1)
 				{
 					if (!eData.pin_enable || eData.pin_backup_used)
 					{
@@ -3010,55 +2552,26 @@ void check_lock_and_setting(void)
 					button_reset(btnTotal);
 					return;
 				}
-				if (!show_his && button_hold(UP, 60) && button_hold(SET,60) && !button_hold(DOWN,30))
+				if (button_hold(UP, 60) && button_hold(SET,60) && !button_hold(DOWN,30))
 				{ 
 					TM1650_write_n_bytes_fixed(&RED, 3, sMap(t), sMap(S), sMap(OFF));
 					eData.hide_st ^= 1;
-					if (eData.hide_st)
-					{
-						TM1650_write_n_bytes_fixed(&GREEN, 3, sMap(N), sMap(O), sMap(OFF));
-					}
-					else
-					{
-						TM1650_write_n_bytes_fixed(&GREEN, 3, sMap(F), sMap(F), sMap(O));
-					}
-					AP_EEPROM_Commit();
-					popup_timeout_refresh_4s();
-					lock_timeout_refresh();
-					button_reset(btnTotal);
+					display_green_onoff(eData.hide_st);
+					menu_commit();
 				}
-				if (!show_his && button_hold(DOWN, 60) && !button_hold(UP,30) && !button_hold(SET,30) && eData.check_box[HIDE_MODE_DF])
+				if (button_hold(DOWN, 60) && !button_hold(UP,30) && !button_hold(SET,30) && eData.check_box[HIDE_MODE_DF])
 				{
 					RL3_OFF();
 					eData.DF ^= 1;  
 					RL3_sig_is_on = 0;
 					progress_RL3 = eData.first_progress2;
-					if (eData.check_box[ICE_FLUSH_OP_TIME] && progress_RL3 == OP)
-					{
-						countdown_RL3 = eData.time[ICE_FLUSH][progress_RL3];
-						countdown_RL3 *= 10;
-					}
-					else
-					{
-						countdown_RL3 = eData.time[ICE_FLUSH][progress_RL3];
-						countdown_RL3 *= 600;
-					}
+					relay3_countdown_reload();
 					TM1650_write_n_bytes_fixed(&RED, 3, sMap(F), sMap(E), sMap(d));
-					if (eData.DF)
-					{
-						countdown_delay_RL3=1;
-						TM1650_write_n_bytes_fixed(&GREEN, 3, sMap(N), sMap(O), sMap(OFF));
-					}
-				else
-					{
-						TM1650_write_n_bytes_fixed(&GREEN, 3, sMap(F), sMap(F), sMap(O));
-					}
-					AP_EEPROM_Commit();
-					popup_timeout_refresh_4s();
-					lock_timeout_refresh();
-					button_reset(btnTotal);
+					if (eData.DF) countdown_delay_RL3 = 1;
+display_green_onoff(eData.DF);
+					menu_commit();
 				}
-				if (!show_his && button_hold(DOWN, 60) && button_hold(SET,60) && !button_hold(UP, 30) && eData.check_box[HIDE_MODE_SL])
+				if (button_hold(DOWN, 60) && button_hold(SET,60) && !button_hold(UP, 30) && eData.check_box[HIDE_MODE_SL])
 				{
 					TM1650_write_n_bytes_fixed(&RED, 3, sMap(L), sMap(S), sMap(OFF));
 					eData.mode ^= 1;
@@ -3073,13 +2586,10 @@ void check_lock_and_setting(void)
 					{
 						TM1650_write_n_bytes_fixed(&GREEN, 3, sMap(d), sMap(c), sMap(L));
 					}
-					AP_EEPROM_Commit();
-					popup_timeout_refresh_4s();
-					lock_timeout_refresh();
-					button_reset(btnTotal);
+					menu_commit();
 				}
 				
-				if (!show_his && button_hold(DOWN, 60) && button_hold(UP,60) && !button_hold(SET,30) && eData.check_box[HIDE_MODE_HCF])
+				if (button_hold(DOWN, 60) && button_hold(UP,60) && !button_hold(SET,30) && eData.check_box[HIDE_MODE_HCF])
 				{
 					TM1650_write_n_bytes_fixed(&RED, 3, sMap(F), sMap(C), sMap(h));
 					rl1_was_on = RL1_is_on;
@@ -3125,16 +2635,7 @@ void check_lock_and_setting(void)
 						if (!RL3_sig_is_on && !(eData.DF && progress_RL3 == CL))
 						{
 							progress_RL3 = eData.first_progress2;
-							if (eData.check_box[ICE_FLUSH_OP_TIME] && progress_RL3 == OP)
-							{
-								countdown_RL3 = eData.time[ICE_FLUSH][progress_RL3];
-								countdown_RL3 *= 10;
-							}
-							else
-							{
-								countdown_RL3 = eData.time[ICE_FLUSH][progress_RL3];
-								countdown_RL3 *= 600;
-							}
+							relay3_countdown_reload();
 						}
 					}
 					else if (switch_state == SW_ICE_FLUSH && !eData.hDF)
@@ -3176,15 +2677,12 @@ void check_lock_and_setting(void)
 					{
 						TM1650_write_n_bytes_fixed(&GREEN, 3, sMap(SUB), sMap(SUB), sMap(h));
 					}
-					AP_EEPROM_Commit();
-					popup_timeout_refresh_4s();
-					lock_timeout_refresh();
-					button_reset(btnTotal);
+					menu_commit();
 				}
 			}
 			if(switch_state == SW_ICE_FLUSH)
 			{
-				if (!show_his && button_hold(DOWN, 60) && button_hold(SET,60) && button_hold(UP,60) && eData.check_box[HIDE_MODE_HDF])
+				if (button_hold(DOWN, 60) && button_hold(SET,60) && button_hold(UP,60) && eData.check_box[HIDE_MODE_HDF])
 				{ // 3s khi bật lên hDF on là ẩn OPCL2 theo DF, off RL3 theo OPCL2
 					RL1_OFF();
 					RL2_OFF();
@@ -3202,22 +2700,12 @@ void check_lock_and_setting(void)
 					ticks_reset(&tick_hcf);
 					countdown_init();
 					TM1650_write_n_bytes_fixed(&RED, 3, sMap(F), sMap(d), sMap(h));
-					if (eData.hDF)
-					{
-						countdown_delay_RL3=1;
-						TM1650_write_n_bytes_fixed(&GREEN, 3, sMap(N), sMap(O), sMap(OFF));
-					}
-					else
-					{
-						TM1650_write_n_bytes_fixed(&GREEN, 3, sMap(F), sMap(F), sMap(O));
-					}
-					AP_EEPROM_Commit();
-					popup_timeout_refresh_4s();
-					lock_timeout_refresh();
-					button_reset(btnTotal);
+					if (eData.hDF) countdown_delay_RL3 = 1;
+display_green_onoff(eData.hDF);
+					menu_commit();
 				}
 			}
-			if (show_mode && !show_his)
+			if (show_mode)
 			{
 				lock_timeout_refresh();
 				if(switch_state == SW_ICE_FLUSH)
@@ -3225,14 +2713,7 @@ void check_lock_and_setting(void)
 					if (popup_timeout >= 20)
 					{
 						TM1650_write_n_bytes_fixed(&RED, 3, sMap(F), sMap(d), sMap(h));
-						if (eData.hDF)
-						{
-							TM1650_write_n_bytes_fixed(&GREEN, 3, sMap(N), sMap(O), sMap(OFF));
-						}
-						else
-						{
-							TM1650_write_n_bytes_fixed(&GREEN, 3, sMap(F), sMap(F), sMap(O));
-						}
+						display_green_onoff(eData.hDF);
 					}
 					if (popup_timeout == 0)
 						show_mode = 0;
@@ -3242,14 +2723,7 @@ void check_lock_and_setting(void)
 					if (popup_timeout >= 20)
 					{
 						TM1650_write_n_bytes_fixed(&RED, 3, sMap(F), sMap(E), sMap(d));
-						if (eData.DF)
-						{
-							TM1650_write_n_bytes_fixed(&GREEN, 3, sMap(N), sMap(O), sMap(OFF));
-						}
-						else
-						{
-							TM1650_write_n_bytes_fixed(&GREEN, 3, sMap(F), sMap(F), sMap(O));
-						}
+						display_green_onoff(eData.DF);
 					}
 					else
 					{
@@ -3294,7 +2768,7 @@ static void controller_stopped_update(void)
     controller_stop_outputs();
 }
 
-void main()
+void main(void)
 {
 	GPIO_INIT();
 	default_state();

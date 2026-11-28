@@ -2,8 +2,8 @@
 """Test the actual MS51 timer-state function, including CF's fixed zero display."""
 from pathlib import Path
 import os,subprocess,tempfile
-root=Path(__file__).resolve().parents[1]
-source=(root/'MS51_code/260502 add PIN/telemetry.c').read_text(encoding='utf-8')
+from ms51_test_support import ROOT as root, MCU as mcu
+source=(mcu/'telemetry.c').read_text(encoding='utf-8')
 a=source.index('static const char code *telemetry_countdown_active(void)')
 b=source.index('static void telemetry_build_snapshot',a)
 prefix=r'''
@@ -11,6 +11,7 @@ prefix=r'''
 #include <assert.h>
 #include <string.h>
 #define code
+#define xdata
 #define COOL 0
 #define ICE_FLUSH 1
 #define OP 0

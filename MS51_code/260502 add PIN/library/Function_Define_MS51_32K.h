@@ -93,7 +93,7 @@ typedef signed long           int32_t;
 #define POP_SFRS        _pop_(SFRS)
 
 /****************************************************************************/
-/* Software loop delay by HIRC, about 3ms 
+/* Software loop delay by HIRC, about 3ms */
 /****************************************************************************/
 #define _delay_()                      \
 {                                      \

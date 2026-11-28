@@ -9,7 +9,12 @@
 #undef FALSE
 #endif
 
+#ifdef __SDCC
+/* SDCC bit parameters cannot be used by the callback ABI. */
+typedef unsigned char bool;
+#else
 typedef BIT bool;
+#endif
 #define true 1
 #define false 0
 #define __bool_true_false_are_defined 1

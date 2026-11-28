@@ -2,7 +2,7 @@
 
 
 /* Define Config IO By Config_IO */
-void GPIO_INIT() {
+void GPIO_INIT(void) {
 /* ===== GPIO INIT =====
 |  Port  |     P0     |     P1     |     P3     |
 |  Px7   | Input-only |  Push-pull |            |
@@ -39,13 +39,13 @@ P3M2=0x01;
 
 
 
-void    TM1_set_SCL(uint8_t value) { PIN_write(SCL1_PIN, value); }
-void    TM1_set_SDA(uint8_t value) { PIN_write(SDA1_PIN, value); }
-uint8_t TM1_read_SDA(void) { return PIN_read(SDA1_PIN); }
+void    TM1_set_SCL(uint8_t value) MS51_CALLBACK { PIN_write(SCL1_PIN, value); }
+void    TM1_set_SDA(uint8_t value) MS51_CALLBACK { PIN_write(SDA1_PIN, value); }
+uint8_t TM1_read_SDA(void) MS51_CALLBACK { return PIN_read(SDA1_PIN); }
 
-void    TM2_set_SCL(uint8_t value) { PIN_write(SCL2_PIN, value); }
-void    TM2_set_SDA(uint8_t value) { PIN_write(SDA2_PIN, value); }
-uint8_t TM2_read_SDA(void) { return PIN_read(SDA2_PIN); }
+void    TM2_set_SCL(uint8_t value) MS51_CALLBACK { PIN_write(SCL2_PIN, value); }
+void    TM2_set_SDA(uint8_t value) MS51_CALLBACK { PIN_write(SDA2_PIN, value); }
+uint8_t TM2_read_SDA(void) MS51_CALLBACK { return PIN_read(SDA2_PIN); }
 
 /*
  * Electrical level that energizes each relay output:

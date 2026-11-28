@@ -32,30 +32,102 @@
 #define INT_NO_WKT   17 // Self Wake-up Timer
 
 // port 0
+#ifdef __SDCC
+__sbit __at (0x80) PIN_IO00;
+#else
 sbit PIN_IO00 = P0 ^ 0;
+#endif
+#ifdef __SDCC
+__sbit __at (0x81) PIN_IO01;
+#else
 sbit PIN_IO01 = P0 ^ 1;
+#endif
+#ifdef __SDCC
+__sbit __at (0x82) PIN_IO02;
+#else
 sbit PIN_IO02 = P0 ^ 2;
+#endif
+#ifdef __SDCC
+__sbit __at (0x83) PIN_IO03;
+#else
 sbit PIN_IO03 = P0 ^ 3;
+#endif
+#ifdef __SDCC
+__sbit __at (0x84) PIN_IO04;
+#else
 sbit PIN_IO04 = P0 ^ 4;
+#endif
+#ifdef __SDCC
+__sbit __at (0x85) PIN_IO05;
+#else
 sbit PIN_IO05 = P0 ^ 5;
+#endif
+#ifdef __SDCC
+__sbit __at (0x86) PIN_IO06;
+#else
 sbit PIN_IO06 = P0 ^ 6;
+#endif
+#ifdef __SDCC
+__sbit __at (0x87) PIN_IO07;
+#else
 sbit PIN_IO07 = P0 ^ 7;
+#endif
 
 // port 1
+#ifdef __SDCC
+__sbit __at (0x90) PIN_IO10;
+#else
 sbit PIN_IO10 = P1 ^ 0;
+#endif
+#ifdef __SDCC
+__sbit __at (0x91) PIN_IO11;
+#else
 sbit PIN_IO11 = P1 ^ 1;
+#endif
+#ifdef __SDCC
+__sbit __at (0x92) PIN_IO12;
+#else
 sbit PIN_IO12 = P1 ^ 2;
+#endif
+#ifdef __SDCC
+__sbit __at (0x93) PIN_IO13;
+#else
 sbit PIN_IO13 = P1 ^ 3;
+#endif
+#ifdef __SDCC
+__sbit __at (0x94) PIN_IO14;
+#else
 sbit PIN_IO14 = P1 ^ 4;
+#endif
+#ifdef __SDCC
+__sbit __at (0x95) PIN_IO15;
+#else
 sbit PIN_IO15 = P1 ^ 5;
+#endif
+#ifdef __SDCC
+__sbit __at (0x96) PIN_IO16;
+#else
 sbit PIN_IO16 = P1 ^ 6;
+#endif
+#ifdef __SDCC
+__sbit __at (0x97) PIN_IO17;
+#else
 sbit PIN_IO17 = P1 ^ 7;
+#endif
 
 // port 2
+#ifdef __SDCC
+__sbit __at (0xA0) PIN_IO20;
+#else
 sbit PIN_IO20 = P2 ^ 0;
+#endif
 
 // port 3
+#ifdef __SDCC
+__sbit __at (0xB0) PIN_IO30;
+#else
 sbit PIN_IO30 = P3 ^ 0;
+#endif
 
 typedef enum IO_define {
 	// port 0

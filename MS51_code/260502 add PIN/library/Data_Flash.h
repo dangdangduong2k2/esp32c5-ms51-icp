@@ -20,8 +20,12 @@
 
 #define No_Load 0x00
 
-uint8_t AP_EEPROM_Read(uint16_t code *u16_addr);
-void    AP_EEPROM_Init(uint16_t flash_total, uint16_t flash_data, uint8_t *buff, uint16_t size);
+uint8_t AP_EEPROM_Read(const uint16_t code *u16_addr);
+/* Canonical Keil-compatible big-endian bytes, without a second RAM image. */
+uint8_t AP_EEPROM_RAM_Read(uint16_t index);
+void AP_EEPROM_RAM_Write(uint16_t index, uint8_t xdata value);
+uint16_t AP_EEPROM_RAM_Read16(uint16_t index);
+void    AP_EEPROM_Init(uint16_t flash_total, uint16_t xdata flash_data, uint8_t xdata * xdata buff, uint16_t xdata size);
 void    AP_Erase_Page(uint16_t address, uint8_t page);
 void    AP_EEPROM_Commit(void);
 

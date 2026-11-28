@@ -53,6 +53,7 @@ void ADC_Start(void) {
 	ADCS = 1; // start ADC conversion
 }
 
+#ifndef __SDCC /* Legacy helper has no production call sites. */
 uint16_t Read_ADC(uint8_t channel, uint8_t Clock_DIV) {
 	ADC_Set_Channel(channel);
 	CKDIV = Clock_DIV;
@@ -62,7 +63,10 @@ uint16_t Read_ADC(uint8_t channel, uint8_t Clock_DIV) {
 	CKDIV = 0x00;
 	return (ADCRH << 4) | ADCRL;
 }
+#endif
 
+
+#ifndef __SDCC /* Legacy helper has no production call sites. */
 void Read_ADC_Array(uint16_t *dat, uint8_t length, uint8_t channel, uint8_t Clock_DIV) {
 	uint8_t i = 0;
 	ADC_Set_Channel(channel);
@@ -75,15 +79,18 @@ void Read_ADC_Array(uint16_t *dat, uint8_t length, uint8_t channel, uint8_t Cloc
 	}
 	CKDIV = 0x00;
 }
+#endif
 
-uint16_t Get_VDD() {
+
+#ifndef __SDCC /* Legacy helper has no production call sites. */
+uint16_t Get_VDD(void) {
 	uint8_t  i;
 	uint32_t VDD;
 
 	uint16_t ADC_Sum = 0;
 	uint16_t ADC_Band_Gap[5];
 
-	Read_ADC_Array(&ADC_Band_Gap, 5, Band_Gap, 2);
+	Read_ADC_Array(ADC_Band_Gap, 5, Band_Gap, 2);
 
 	for (i = 2; i < 5; i++) // use the last 3 times data to make average
 	{
@@ -94,6 +101,8 @@ uint16_t Get_VDD() {
 	VDD = 0x1000 * VDD / ADC_Sum;
 	return VDD & 0xFFFF;
 }
+#endif
+
 
 uint16_t Convert_VDD(uint16_t adc) {
 	uint32_t VDD;

@@ -102,14 +102,15 @@
 #error "Define CCS_C_COMPILER or KEIL_C_COMPILER or Arduino_COMPILER"
 #endif
 
-void my_memset(void *destination, uint8_t value, uint8_t len) {
+void my_memset(void xdata *destination, uint8_t value, uint8_t len) {
 	uint8_t  i = 0;
-	uint8_t *p = (uint8_t *)destination;
+	uint8_t xdata *p = (uint8_t xdata *)destination;
 	for (i = 0; i < len; i++, p++) {
 		*p = value;
 	}
 }
 
+#ifndef __SDCC /* Legacy helper has no production call sites. */
 void my_memcpy(void *destination, void *source, uint8_t len) {
 	uint8_t  i = 0;
 	uint8_t *p = (uint8_t *)destination;
@@ -118,7 +119,10 @@ void my_memcpy(void *destination, void *source, uint8_t len) {
 		*p = *s;
 	}
 }
+#endif
 
+
+#ifndef __SDCC /* Legacy helper has no production call sites. */
 void my_memset_u16(void *destination, uint8_t value, uint8_t len) {
 	uint8_t   i = 0;
 	uint16_t *p = (uint16_t *)destination;
@@ -126,5 +130,7 @@ void my_memset_u16(void *destination, uint8_t value, uint8_t len) {
 		*p = value;
 	}
 }
+#endif
+
 
 #endif

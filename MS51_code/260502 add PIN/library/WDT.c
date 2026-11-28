@@ -53,7 +53,7 @@ void On_WDT_1638_mS(void) {
 		while ((CHPCON & SET_BIT6) == SET_BIT6)
 			; // check IAPFF (CHPCON.6)
 		TA_protected;
-		CHPCON &= 0x00;
+		CHPCON = 0x00; /* Avoid a read inside the four-clock TA write window. */
 		TA_protected;
 		CHPCON |= 0x80;
 	}

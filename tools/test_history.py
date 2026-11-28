@@ -6,9 +6,9 @@ import re
 import subprocess
 import tempfile
 
-root = Path(__file__).resolve().parents[1]
-source = (root / 'MS51_code/260502 add PIN/main.c').read_text(encoding='utf-8')
-header = (root / 'MS51_code/260502 add PIN/header.h').read_text(encoding='utf-8')
+from ms51_test_support import ROOT as root, MCU as mcu
+source = (mcu / 'main.c').read_text(encoding='utf-8')
+header = (mcu / 'header.h').read_text(encoding='utf-8')
 capacity = int(re.search(r'#define HIS_MAX\s+(\d+)', header).group(1))
 assert capacity == 30  # Public config and both consumers use L00..L29.
 start = source.index('\n\tif (hcf_mode_timeout)\n', source.index('void countdown_timer(void)'))

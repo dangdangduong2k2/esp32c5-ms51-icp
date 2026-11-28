@@ -38,7 +38,7 @@ typedef enum TM1650_BRN_t {
 	TM1650_BRN_LV2 = 0x20,
 	TM1650_BRN_LV1 = 0x10
 } TM1650_BRN_t;
-uint8_t TM1650_BRN[8]={0x10,0x20,0x30,0x40,0x50,0x60,0x70,0x00};
+const uint8_t code TM1650_BRN[8]={0x10,0x20,0x30,0x40,0x50,0x60,0x70,0x00};
 
 typedef enum TM1650_DP_MODE_t { TM1650_DP_OFF = 0x00, TM1650_DP_ON = 0x01 } TM1650_DP_MODE_t;
 
@@ -55,9 +55,9 @@ typedef struct TM1650_INFO_s {
 } TM1650_INFO_t;
 
 typedef struct sTM1650_class {
-	void (*set_SCL)(uint8_t);
-	void (*set_SDA)(uint8_t);
-	uint8_t (*read_SDA)(void);
+	void (*set_SCL)(uint8_t) MS51_CALLBACK;
+	void (*set_SDA)(uint8_t) MS51_CALLBACK;
+	uint8_t (*read_SDA)(void) MS51_CALLBACK;
 
 	TM1650_INFO_t info;
 	uint8_t       dt_read;
@@ -65,26 +65,37 @@ typedef struct sTM1650_class {
 	uint8_t       dt_write_new[4];
 } TM1650_class;
 
-void    TM1650_start(TM1650_class *tm);
-void    TM1650_stop(TM1650_class *tm);
-uint8_t TM1650_write_bit(TM1650_class *tm, uint8_t _bit);
-uint8_t TM1650_read_byte(TM1650_class *tm);
-bool    TM1650_write_byte(TM1650_class *tm, uint8_t tm_data);
-void    TM1650_write(TM1650_class *tm);
-void    TM1650_write_n_bytes(TM1650_class *tm, uint8_t total, ...);
-void    TM1650_string(TM1650_class *tm, uint8_t *s);
-void    TM1650_config(TM1650_class *tm);
-void    TM1650_Set_Brightness(TM1650_class *tm, TM1650_BRN_t brightness);
-void    TM1650_LED_ENABLE(TM1650_class *tm);
-void    TM1650_LED_DISABLE(TM1650_class *tm);
-void    TM1650_init(TM1650_class *tm, uint8_t DIG, uint8_t first_address);
-uint8_t TM1650_Read(TM1650_class *tm);
-uint8_t TM1650_get_key(TM1650_class *tm);
-bool    TM1650_available(TM1650_class *tm);
-void    TM1650_write_update(TM1650_class *tm);
-void    TM1650_cfg_update(TM1650_class *tm);
-void    TM1650_update(TM1650_class *tm);
-void    TM1650_number(TM1650_class *tm, uint16_t value);
+void    TM1650_start(TM1650_class xdata *tm);
+void    TM1650_stop(TM1650_class xdata *tm);
+uint8_t TM1650_write_bit(TM1650_class xdata *tm, uint8_t xdata _bit);
+uint8_t TM1650_read_byte(TM1650_class xdata *tm);
+bool    TM1650_write_byte(TM1650_class xdata *tm, uint8_t xdata tm_data);
+void    TM1650_write(TM1650_class xdata *tm);
+#ifdef __SDCC
+void TM1650_write3_fixed(TM1650_class xdata * xdata tm,
+    uint8_t xdata a, uint8_t xdata b, uint8_t xdata c);
+void TM1650_write3(TM1650_class xdata *tm,
+    uint8_t xdata a, uint8_t xdata b, uint8_t xdata c);
+#define TM1650_write_n_bytes(tm,total,a,b,c) \
+    ((void)sizeof(char[(total)==3 ? 1 : -1]),TM1650_write3((tm),(a),(b),(c)))
+#define TM1650_write_n_bytes_fixed(tm,total,a,b,c) \
+    ((void)sizeof(char[(total)==3 ? 1 : -1]),TM1650_write3_fixed((tm),(a),(b),(c)))
+#else
+void TM1650_write_n_bytes(TM1650_class xdata *tm, uint8_t total, ...);
+#endif
+void    TM1650_string(TM1650_class xdata *tm, const char code * xdata s);
+void    TM1650_config(TM1650_class xdata *tm);
+void    TM1650_Set_Brightness(TM1650_class xdata *tm, TM1650_BRN_t brightness);
+void    TM1650_LED_ENABLE(TM1650_class xdata *tm);
+void    TM1650_LED_DISABLE(TM1650_class xdata *tm);
+void    TM1650_init(TM1650_class xdata *tm, uint8_t xdata DIG, uint8_t xdata first_address);
+uint8_t TM1650_Read(TM1650_class xdata *tm);
+uint8_t TM1650_get_key(TM1650_class xdata *tm);
+bool    TM1650_available(TM1650_class xdata *tm);
+void    TM1650_write_update(TM1650_class xdata * xdata tm);
+void    TM1650_cfg_update(TM1650_class xdata *tm);
+void    TM1650_update(TM1650_class xdata *tm);
+void    TM1650_number(TM1650_class xdata *tm, uint16_t xdata value);
 
 #endif
 
