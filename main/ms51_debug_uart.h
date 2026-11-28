@@ -78,6 +78,10 @@ esp_err_t ms51_debug_uart_set_trigger(uint8_t source, bool active, uint8_t *stat
 
 esp_err_t ms51_debug_uart_set_mode(uint8_t mode, uint8_t *target_status);
 
+/** STOP/START requires a fresh controller capability and an acknowledged write.
+ * Caller holds the shared MS51 operation lock. Never retries a lost ACK. */
+esp_err_t ms51_debug_uart_set_stop(bool stopped, uint8_t *target_status);
+
 #ifdef __cplusplus
 }
 #endif

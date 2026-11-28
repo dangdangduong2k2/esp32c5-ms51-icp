@@ -106,6 +106,11 @@ void TM1650_string(TM1650_class *tm, uint8_t *s) {
 }
 
 void TM1650_config(TM1650_class *tm) {
+	/* Last hardware gate also covers fixed writes, PIN popups and shutdown. */
+	if (controller_stopped) {
+		tm->info.cfg &= ~TM1650_DP_ON;
+		tm->info.cfg_new &= ~TM1650_DP_ON;
+	}
 	TM1650_start(tm);
 	if (TM1650_write_byte(tm, 0x48) == 0) {  // command write
 		TM1650_write_byte(tm, tm->info.cfg); // Config

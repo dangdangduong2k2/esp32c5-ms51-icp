@@ -60,6 +60,7 @@ final class NumberStepper extends LinearLayout {
         input.setText(String.valueOf(next)); input.setSelection(input.length());
     }
     void stopRepeating() { decrease.stop(); increase.stop(); }
+    boolean isRepeating() { return decrease.holding || increase.holding; }
     @Override public void setEnabled(boolean enabled) {
         super.setEnabled(enabled);
         if(input!=null) { input.setEnabled(enabled); decrease.setEnabled(enabled); increase.setEnabled(enabled); if(!enabled)stopRepeating(); }

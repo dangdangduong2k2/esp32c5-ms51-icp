@@ -181,6 +181,7 @@ final class ManagedChecks {
                     check(texts((View) ((TextView)get(a,"temperature50Value")).getParent()).contains("Nhiệt độ động cơ"),"Motor card contains the 50k reading");
                     check(texts((View) ((TextView)get(a,"temperatureValue")).getParent()).contains("Nhiệt độ giám sát"),"Monitoring card contains the switched 10k/20k reading");
                     sampleStatus.put("trigger",new JSONObject().put("enabled",true).put("source","20K").put("monitor_source","20K").put("motor_source","50K").put("roles_version",2).put("safety_supported",true).put("safety_enabled",true).put("thermal_supported",true).put("thermal_enabled",true).put("defrost_enabled",true).put("defrost_centi",500).put("defrost_valid",true).put("defrost_active",false).put("threshold_centi",3000).put("synced",true).put("sensor_valid",true).put("active",false));
+                    set(a,"lastStatus",sampleStatus);set(a,"lastDebug",preview);
                     invoke(a,"renderTrigger",new Class[]{JSONObject.class,JSONObject.class},sampleStatus,preview);
                     android.widget.EditText threshold=(android.widget.EditText)get(a,"triggerThreshold");
                     check(threshold.getText().toString().equals("30"),"Stored threshold loaded");
@@ -213,7 +214,7 @@ final class ManagedChecks {
                     check(!defrostToggle.isChecked() && !defrostLimit.isEnabled() && safety.isChecked(),"Defrost draft independent from safety and survives polling");
                     check(!defrostStepper.increase.isEnabled() && !defrostStepper.decrease.isEnabled(),"Defrost toggle locks arrows");
                     check(((TextView)get(a,"defrostState")).getText().toString().contains("Chưa lưu"),"Unsaved defrost switch is explicit");
-                    set(a,"triggerLoaded",false);
+                    invoke(a,"cancelThermalDraft",new Class[]{});
                     sampleStatus.getJSONObject("trigger").put("defrost_enabled",false);
                     invoke(a,"renderTrigger",new Class[]{JSONObject.class,JSONObject.class},sampleStatus,preview);
                     check(!defrostToggle.isChecked() && ((TextView)get(a,"defrostState")).getVisibility()==View.GONE,"Saved OFF does not repeat cycle description");
@@ -221,7 +222,7 @@ final class ManagedChecks {
                     invoke(a,"renderTrigger",new Class[]{JSONObject.class,JSONObject.class},sampleStatus,preview);
                     check(!defrostToggle.isEnabled(),"Old C5 cannot change unsupported switch");
                     sampleStatus.getJSONObject("trigger").put("defrost_enabled",true);
-                    set(a,"triggerLoaded",false);
+                    invoke(a,"cancelThermalDraft",new Class[]{});
                     invoke(a,"renderTrigger",new Class[]{JSONObject.class,JSONObject.class},sampleStatus,preview);
 
                     check((Integer)get(a,"monitorSensorIndex")==1,"Saved motor control source overrides local display choice");
@@ -238,8 +239,8 @@ final class ManagedChecks {
                     check(threshold.getText().toString().equals("35"),"Polling preserves an edited threshold");
                     check(defrostLimit.getText().toString().equals("8"),"Polling preserves edited defrost limit");
                     set(a,"triggerSaving",true);invoke(a,"renderTrigger",new Class[]{JSONObject.class,JSONObject.class},sampleStatus,preview);
-                    check(!((Button)get(a,"triggerSave")).isEnabled() && !threshold.isEnabled(),"Save blocks overlapping edits");
-                    set(a,"triggerSaving",false);set(a,"triggerLoaded",false);
+                    check((Boolean)get(a,"thermalCanEdit") && threshold.isEnabled(),"In-flight autosave keeps newer draft edits available");
+                    set(a,"triggerSaving",false);invoke(a,"cancelThermalDraft",new Class[]{});
                     invoke(a,"renderTrigger",new Class[]{JSONObject.class,JSONObject.class},sampleStatus,preview);
                     CountdownTracker tracker = new CountdownTracker();
                     check(tracker.update("COOL","GREEN","5","8",null)==1,"First sample at five already counts");
@@ -294,7 +295,7 @@ final class ManagedChecks {
                     invoke(a,"renderDashboard",new Class[]{JSONObject.class,JSONObject.class},sampleStatus,preview);
                     check(ice.isSelected() && !cool.isSelected(),"Older COOL telemetry cannot overwrite pending ICE selection");
                     check(!cool.isEnabled() && !ice.isEnabled(),"In-flight command blocks overlapping taps");
-                    check(!((Button)get(a,"triggerSave")).isEnabled(),"Pending mode immediately blocks trigger save");
+                    check(!(Boolean)get(a,"thermalCanEdit"),"Pending mode immediately blocks threshold autosave");
                     invoke(a,"saveTrigger",new Class[]{});
                     check(!(Boolean)get(a,"triggerSaving"),"Trigger save cannot overlap a pending mode command");
                     invoke(a,"finishModeChange",new Class[]{boolean.class,String.class},false,"Test failed command");

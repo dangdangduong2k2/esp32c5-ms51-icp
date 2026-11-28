@@ -65,12 +65,12 @@ uint8_t TM2_read_SDA(void) { return PIN_read(SDA2_PIN); }
 #define RL_OUTPUT_LEVEL(active_level, is_on) \
 	((is_on) ? (active_level) : ((active_level) ? 0u : 1u))
 
-#define RL1_ON()      do { PIN_write(RL1_PIN, RL_OUTPUT_LEVEL(RL1_ACTIVE_LEVEL, 1u)); RL1_is_on = 1; RL1_output_is_on = 1; } while (0)
+#define RL1_ON()      do { PIN_write(RL1_PIN, RL_OUTPUT_LEVEL(RL1_ACTIVE_LEVEL, !controller_stopped)); RL1_is_on = !controller_stopped; RL1_output_is_on = !controller_stopped; } while (0)
 #define RL1_OFF()    	do { if (RL1_is_on) { RL2_is_on = 0; } PIN_write(RL1_PIN, RL_OUTPUT_LEVEL(RL1_ACTIVE_LEVEL, 0u)); RL1_is_on = 0; RL1_output_is_on = 0; } while (0)
 #define RL1_TOGGLE() 	PIN_toggle(RL1_PIN)
 #define RL1_SET(s)   	PIN_write(RL1_PIN, s)
 
-#define RL2_ON()      do { PIN_write(RL2_PIN, RL_OUTPUT_LEVEL(RL2_ACTIVE_LEVEL, 1u)); RL2_output_is_on = 1; } while (0)
+#define RL2_ON()      do { PIN_write(RL2_PIN, RL_OUTPUT_LEVEL(RL2_ACTIVE_LEVEL, !controller_stopped)); RL2_output_is_on = !controller_stopped; } while (0)
 #define RL2_OFF()    	do { PIN_write(RL2_PIN, RL_OUTPUT_LEVEL(RL2_ACTIVE_LEVEL, 0u)); RL2_output_is_on = 0; } while (0)
 #define RL2_TOGGLE()	PIN_toggle(RL2_PIN)
 #define RL2_SET(s)   	PIN_write(RL2_PIN, s)

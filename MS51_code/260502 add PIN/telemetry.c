@@ -34,6 +34,7 @@
 #define TELEMETRY_COMMAND_SAFETY 0x56u
 #define TELEMETRY_COMMAND_UNLOCK 0x57u
 #define TELEMETRY_COMMAND_SET_LOCAL 0x58u /* Basic settings only; keep live protection state. */
+#define TELEMETRY_COMMAND_STOP 0x5Au /* One byte: 1 STOP, 0 START. */
 #define TELEMETRY_COMMAND_TRIGGER 0x54u /* source, active; renewed every 500 ms */
 #define TELEMETRY_COMMAND_MODE      0x4Du /* M: one byte COOL=0, ICE_FLUSH=1 */
 
@@ -262,7 +263,7 @@ static const char code *telemetry_countdown_active(void)
 {
 	uint16_t displayed;
 	if ((program != COOL && program != ICE_FLUSH) || !program_init ||
-		eData.shutdown || hcf_mode_timeout || countdown == 0 || show_his || popup_timeout)
+		eData.shutdown || controller_stopped || hcf_mode_timeout || countdown == 0 || show_his || popup_timeout)
 		return "NONE";
 	/* HCF OP still counts even when its green display stays at zero. */
 	if (progress == OP)
@@ -294,6 +295,8 @@ static void telemetry_build_snapshot(void)
 	telemetry_append_var_u16("unlock_v", 1);
     telemetry_append_var_u16("local_settings", 2);
     telemetry_append_var_u16("usage_v", 2);
+    telemetry_append_var_u16("stop_v", 1);
+    telemetry_append_var_u16("stopped", controller_stopped);
     telemetry_append_var_prefix("usage_id");
     {
         uint8_t i, value;
@@ -552,6 +555,12 @@ static void telemetry_finish_config_command(void)
             password_remote_unlock(telemetry_rx_payload[0], ((uint16_t)telemetry_rx_payload[1] << 8) | telemetry_rx_payload[2]), 0, 0);
         telemetry_rx_payload[0] = telemetry_rx_payload[1] = telemetry_rx_payload[2] = 0;
     }
+    else if (telemetry_pending_command == TELEMETRY_COMMAND_STOP)
+    {
+        telemetry_schedule_config_response(telemetry_pending_command,
+            telemetry_pending_sequence, controller_set_stopped(telemetry_rx_payload[0]) ?
+            TELEMETRY_STATUS_OK : TELEMETRY_STATUS_BAD_CONFIG, 0, 0);
+    }
     else if (telemetry_pending_command == TELEMETRY_COMMAND_SAFETY)
     {
         telemetry_schedule_config_response(telemetry_pending_command,
@@ -636,7 +645,7 @@ static void telemetry_process_command_byte(uint8_t value)
 		}
 		break;
 	case telemetry_rx_state_command:
-		if (value != TELEMETRY_COMMAND_GET && value != TELEMETRY_COMMAND_SET && value != TELEMETRY_COMMAND_SET_LOCAL && value != TELEMETRY_COMMAND_MODE && value != TELEMETRY_COMMAND_TRIGGER && value != TELEMETRY_COMMAND_THERMAL && value != TELEMETRY_COMMAND_SAFETY && value != TELEMETRY_COMMAND_UNLOCK)
+		if (value != TELEMETRY_COMMAND_GET && value != TELEMETRY_COMMAND_SET && value != TELEMETRY_COMMAND_SET_LOCAL && value != TELEMETRY_COMMAND_MODE && value != TELEMETRY_COMMAND_TRIGGER && value != TELEMETRY_COMMAND_THERMAL && value != TELEMETRY_COMMAND_SAFETY && value != TELEMETRY_COMMAND_UNLOCK && value != TELEMETRY_COMMAND_STOP)
 		{
 			telemetry_reset_rx_parser();
 			break;
@@ -657,6 +666,7 @@ static void telemetry_process_command_byte(uint8_t value)
             (telemetry_rx_command == TELEMETRY_COMMAND_UNLOCK && value != 3) ||
             (telemetry_rx_command == TELEMETRY_COMMAND_TRIGGER && value != 2) ||
             (telemetry_rx_command == TELEMETRY_COMMAND_MODE && value != 1) ||
+            (telemetry_rx_command == TELEMETRY_COMMAND_STOP && value != 1) ||
 			(telemetry_rx_command == TELEMETRY_COMMAND_GET && value != 0) ||
 			((telemetry_rx_command == TELEMETRY_COMMAND_SET || telemetry_rx_command == TELEMETRY_COMMAND_SET_LOCAL) &&
 			 value != TELEMETRY_CONFIG_SIZE))
@@ -830,6 +840,7 @@ void telemetry_init(void)
 
 void telemetry_update(void)
 {
+    if (controller_stopped) controller_stop_outputs();
     relay3_refresh();
 	telemetry_process_rx();
 	telemetry_maybe_reset();

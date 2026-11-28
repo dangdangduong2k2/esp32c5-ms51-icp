@@ -480,7 +480,7 @@ class Rpc(BaseModel):
 
 
 GET_PATHS = {"/api/status", "/api/debug", "/api/runtime-config"}
-POST_PATHS = {"/api/unlock", "/api/thermal", "/api/trigger", "/api/mode", "/api/info", "/api/reset", "/api/runtime-config", "/api/program", "/api/verify", "/api/program-full", "/api/erase"}
+POST_PATHS = {"/api/unlock", "/api/thermal", "/api/trigger", "/api/mode", "/api/stop", "/api/info", "/api/reset", "/api/runtime-config", "/api/program", "/api/verify", "/api/program-full", "/api/erase"}
 
 
 @app.post("/devices/{device}/request")
@@ -496,7 +496,7 @@ def rpc(device: str, data: Rpc, request: Request):
                 fail(403, 'Admin chưa cấp quyền cài đặt cho thiết bị này.')
     if not (data.method == "GET" and data.path in GET_PATHS or data.method == "POST" and data.path in POST_PATHS):
         fail(400, "Lệnh này chỉ dùng khi kết nối trực tiếp với thiết bị.")
-    if data.path in {'/api/unlock','/api/mode','/api/trigger','/api/thermal'}:
+    if data.path in {'/api/unlock','/api/mode','/api/stop','/api/trigger','/api/thermal'}:
         with lock:
             if db.execute("SELECT 1 FROM update_jobs WHERE device=? AND state='running'", (device,)).fetchone():
                 fail(409, 'Thiết bị đang cập nhật. Vui lòng đợi hoàn tất.')
@@ -508,6 +508,8 @@ def rpc(device: str, data: Rpc, request: Request):
             fail(400, 'Mật khẩu mở khóa không hợp lệ.')
     if data.path == '/api/mode' and (data.method != 'POST' or set(data.body) != {'mode'} or data.body.get('mode') not in ('COOL', 'ICE_FLUSH')):
         fail(400, 'Chế độ không hợp lệ.')
+    if data.path == '/api/stop' and (data.method != 'POST' or set(data.body) != {'stopped'} or type(data.body.get('stopped')) is not bool):
+        fail(400, 'Yêu cầu STOP/START không hợp lệ.')
     if data.path == '/api/thermal':
         body = data.body
         if (not {'source','threshold_centi','defrost_centi'} <= set(body) <= {'source','threshold_centi','defrost_centi','safety_enabled','defrost_enabled','roles_version'} or

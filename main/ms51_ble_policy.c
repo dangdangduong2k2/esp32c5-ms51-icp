@@ -101,7 +101,7 @@ cJSON *ms51_ble_request(const char *method,const char *path,const cJSON *body) {
     }
     bool allowed=(get && (!strcmp(path,"/api/status") || !strcmp(path,"/api/debug") ||
                          !strcmp(path,"/api/uplink/scan"))) ||
-                 (post && (!strcmp(path,"/api/mode") || !strcmp(path,"/api/unlock") || !strcmp(path,"/api/thermal") ||
+                 (post && (!strcmp(path,"/api/mode") || !strcmp(path,"/api/stop") || !strcmp(path,"/api/unlock") || !strcmp(path,"/api/thermal") ||
                            !strcmp(path,"/api/uplink") || !strcmp(path,"/api/cloud/pair")));
     if(!allowed) return failure("Chức năng này cần kết nối Internet và quyền từ tài khoản.");
     return ms51_local_request(method,path,body);

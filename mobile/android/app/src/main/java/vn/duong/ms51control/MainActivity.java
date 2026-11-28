@@ -118,12 +118,38 @@ public final class MainActivity extends Activity {
     private boolean monitorSelectionPending;
     private EditText triggerThreshold;
     private TextView triggerState;
-    private Button triggerSave;
+    private Button overviewStop;
+    private TextView stopHint;
+    private Boolean confirmedStopped;
+    private boolean stopSending, stopFirmwareSeen;
+    private JSONObject observedStopDebug;
+    private long observedStopDebugAt;
+    private volatile int stopActionEpoch;
+    private final Runnable expireStopControls=() -> {
+        confirmedStopped=null;
+        if(overviewStop!=null)overviewStop.setEnabled(false);
+        renderModeControls(this.lastStatus,this.lastDebug);
+    };
     private android.widget.Switch safetySwitch, defrostSwitch;
     private boolean safetyDraftPending, defrostDraftPending;
     private boolean triggerLoaded, triggerSaving;
+    private boolean thermalCanEdit, thermalHydrating, thermalDirty;
+    private volatile int thermalDraftEpoch;
+    private int thermalEditVersion, thermalFailedVersion=-1;
+    private long thermalEditedAt;
+    private String thermalStoredKey="";
+    private JSONObject thermalStatusRef;
+    private long thermalStatusSeenAt;
+    private final Runnable thermalAutosave=this::saveTrigger;
     private static final String[] TRIGGER_SOURCES = {"SIG","10K","20K","50K"};
-    private final Runnable expireTriggerControls = () -> { if(triggerSave!=null) triggerSave.setEnabled(false); };
+    private final Runnable expireTriggerControls = () -> {
+        thermalCanEdit=false;
+        for(EditText input:new EditText[]{triggerThreshold,defrostThreshold})
+            if(input!=null && input.getParent() instanceof NumberStepper)((NumberStepper)input.getParent()).setEnabled(false);
+        if(safetySwitch!=null)safetySwitch.setEnabled(false);
+        if(defrostSwitch!=null)defrostSwitch.setEnabled(false);
+        if(monitorSensorSwitch!=null)monitorSensorSwitch.setEnabled(false);
+    };
     private final CountdownTracker countdownTracker = new CountdownTracker();
     private final Runnable expireCounting = () -> stopCounting();
 
@@ -650,6 +676,8 @@ public final class MainActivity extends Activity {
     }
 
     private void clearDeviceState() {
+        cancelThermalDraft();resetStopControls();
+        thermalStatusRef=null;thermalStatusSeenAt=0;observedStopDebug=null;observedStopDebugAt=0;stopFirmwareSeen=false;
         deviceAccess = new JSONObject(); managedUpdateStarting = false; modeChanging = false; pendingMode = null; modeAwaitingConfirmation = false; triggerLoaded=false; triggerSaving=false; mainHandler.removeCallbacks(expireModeConfirmation); ++accessViewEpoch;
         configLoaded = false; runtimeConfig = RuntimeConfigCodec.defaults();
         lastStatus = null; lastDebug = null; imageGeneration = 0;
@@ -1475,7 +1503,7 @@ public final class MainActivity extends Activity {
     }
 
     private void selectMode(String mode) {
-        if (unlockSending || triggerSaving || modeChanging || pendingMode != null || managedUpdateStarting || !foreground || screen != Screen.CONTROL || tab != Tab.OVERVIEW) return;
+        if (stopSending || Boolean.TRUE.equals(confirmedStopped) || (stopFirmwareSeen && confirmedStopped==null) || unlockSending || triggerSaving || modeChanging || pendingMode != null || managedUpdateStarting || !foreground || screen != Screen.CONTROL || tab != Tab.OVERVIEW) return;
         Button chosen = "COOL".equals(mode) ? coolModeButton : iceModeButton;
         if (chosen == null || !chosen.isEnabled()) return;
         beginModeChange(mode);
@@ -1506,6 +1534,7 @@ public final class MainActivity extends Activity {
         if (!accepted) pendingMode = null;
         mainHandler.removeCallbacks(expireModeConfirmation);
         renderModeControls(lastStatus, lastDebug);
+        renderTrigger(lastStatus,lastDebug);
         if (modeAwaitingConfirmation) mainHandler.postDelayed(expireModeConfirmation,5000);
         showMessage(message); refreshDashboard();
     }
@@ -1527,10 +1556,12 @@ public final class MainActivity extends Activity {
              ("ICE_FLUSH".equals(pendingMode) && "1".equals(selected)))) {
             pendingMode = null; modeAwaitingConfirmation = false;
             mainHandler.removeCallbacks(expireModeConfirmation);
+            if(thermalDirty)mainHandler.post(thermalAutosave);
         }
         boolean enabled = fresh && selected != null && ("APP".equals(source) || "PHYSICAL".equals(source)) &&
             ("COOL".equals(running) || "ICE_FLUSH".equals(running) || "IDLE".equals(running)) &&
-            status != null && !status.optBoolean("busy",true) && !modeChanging && pendingMode == null && !triggerSaving && !managedUpdateStarting;
+            status != null && !status.optBoolean("busy",true) && !modeChanging && pendingMode == null && !triggerSaving && !managedUpdateStarting &&
+            !stopSending && !Boolean.TRUE.equals(confirmedStopped) && !(stopFirmwareSeen && confirmedStopped==null);
         boolean hdfFresh=dashboardHdf!=null && android.os.SystemClock.elapsedRealtime()-dashboardHdfAt<=15000;
         coolModeButton.setEnabled(enabled); iceModeButton.setEnabled(enabled && hdfFresh && !dashboardHdf);
         iceModeButton.setContentDescription(Boolean.TRUE.equals(dashboardHdf)?"Xả đá, bị khóa khi HDF bật":"Xả đá");
@@ -1622,6 +1653,7 @@ public final class MainActivity extends Activity {
     }
 
     private void buildTriggerCard(LinearLayout content) {
+        cancelThermalDraft();
         triggerLoaded=false; monitorSelectionPending=false; safetyDraftPending=false; defrostDraftPending=false;
         LinearLayout row=new LinearLayout(this);
         LinearLayout cutoff=temperatureCard("Nhiệt độ động cơ",2);
@@ -1648,11 +1680,11 @@ public final class MainActivity extends Activity {
         defrostHeader.addView(defrostSwitch,new LinearLayout.LayoutParams(-2,dp(48)));
         defrost.addView(defrostHeader);
         defrostSwitch.setOnCheckedChangeListener((button,checked) -> {
-            if(triggerLoaded) { defrostDraftPending=true; renderTrigger(lastStatus,lastDebug); }
+            if(triggerLoaded && !thermalHydrating) { defrostDraftPending=true; thermalEdited(); }
         });
 
         safetySwitch.setOnCheckedChangeListener((button,checked) -> {
-            if(triggerLoaded) { safetyDraftPending=true; renderTrigger(lastStatus,lastDebug); }
+            if(triggerLoaded && !thermalHydrating) { safetyDraftPending=true; thermalEdited(); }
         });
         triggerThreshold=textInput("Nhập ngưỡng",false);
         defrostThreshold=textInput("Nhập ngưỡng",false);
@@ -1660,6 +1692,7 @@ public final class MainActivity extends Activity {
         triggerThreshold.setInputType(input); defrostThreshold.setInputType(input);
         cutoff.addView(new NumberStepper(this,triggerThreshold,"Ngưỡng an toàn",() -> new int[]{-55,125},true),fullParams(0,8,0,8));
         defrost.addView(new NumberStepper(this,defrostThreshold,"Ngưỡng xả đá",() -> new int[]{-55,125},true),fullParams(0,8,0,8));
+        watchThermalInput(triggerThreshold,true);watchThermalInput(defrostThreshold,false);
         triggerState=mutedText("Đang chờ dữ liệu…"); cutoff.addView(triggerState);
         defrostState=mutedText(""); defrostState.setVisibility(View.GONE); defrost.addView(defrostState);
         boolean sideBySide=compactSettings();
@@ -1669,9 +1702,11 @@ public final class MainActivity extends Activity {
         if(sideBySide){left.rightMargin=dp(6);right.leftMargin=dp(6);}else right.topMargin=dp(12);
         row.addView(cutoff,left);row.addView(defrost,right);
         content.addView(row,fullParams(0,6,0,12));
-        triggerSave=primaryButton("Lưu");triggerSave.setEnabled(false);
-        triggerSave.setOnClickListener(v -> saveTrigger());
-        content.addView(triggerSave,fullParams(0,0,0,16));
+        overviewStop=primaryButton("STOP");overviewStop.setEnabled(false);
+        overviewStop.setOnClickListener(v -> toggleStop());
+        content.addView(overviewStop,fullParams(0,0,0,6));
+        stopHint=mutedText("");stopHint.setVisibility(View.GONE);
+        content.addView(stopHint,fullParams(0,0,0,16));
     }
 
     private void styleThresholdSwitch(android.widget.Switch toggle) {
@@ -1682,13 +1717,16 @@ public final class MainActivity extends Activity {
     }
 
     private void renderTrigger(JSONObject status, JSONObject debug) {
-        if(triggerSave==null) return;
+        if(triggerThreshold==null || defrostThreshold==null) return;
+        if(status==null)cancelThermalDraft();
+        if(status!=null && status!=thermalStatusRef) {thermalStatusRef=status;thermalStatusSeenAt=android.os.SystemClock.elapsedRealtime();}
         releaseOffscreenDashboardFocus();
         JSONObject trigger=status==null ? null : status.optJSONObject("trigger");
         boolean supported=trigger!=null && trigger.optBoolean("enabled") && trigger.optBoolean("thermal_supported");
         boolean transportSupported=!bleMode || (status!=null && status.optBoolean("ble_thermal_write_supported"));
         boolean rolesSupported=trigger!=null && trigger.optInt("roles_version")==2;
-        if(supported && !triggerLoaded && !triggerSaving) {
+        if(supported && !triggerLoaded && !triggerSaving && !thermalDirty) {
+            thermalHydrating=true;
             boolean configured=trigger.optBoolean("thermal_enabled");
             if(configured) monitorSensorIndex="20K".equals(trigger.optString("monitor_source",trigger.optString("source"))) ? 1 : 0;
             triggerThreshold.setText(java.math.BigDecimal.valueOf(trigger.optInt("threshold_centi",2500),2).stripTrailingZeros().toPlainString());
@@ -1696,18 +1734,20 @@ public final class MainActivity extends Activity {
             safetySwitch.setChecked(trigger.optBoolean("safety_enabled") && !sensorUnavailable(status,"analog50k"));
             defrostSwitch.setChecked(trigger.optBoolean("defrost_enabled",configured));
             defrostDraftPending=false; safetyDraftPending=false; triggerLoaded=true; monitorSelectionPending=false; renderTemperatureCards();
+            thermalStoredKey=thermalStatusKey(trigger);thermalHydrating=false;
         }
         updateMonitorSensorAvailability(status);
         boolean safetySupported=supported && trigger.optBoolean("safety_supported") && !sensorUnavailable(status,"analog50k");
-        boolean canEdit=supported && transportSupported && rolesSupported && triggerLoaded && !triggerSaving && !modeChanging && pendingMode==null && !managedUpdateStarting;
+        long thermalAge=android.os.SystemClock.elapsedRealtime()-thermalStatusSeenAt;
+        boolean canEdit=supported && transportSupported && rolesSupported && triggerLoaded && !modeChanging && pendingMode==null && !managedUpdateStarting && status!=null && !status.optBoolean("busy",true) && thermalAge<3000;
+        thermalCanEdit=canEdit;
         safetySwitch.setEnabled(canEdit && safetySupported);
         ((NumberStepper)triggerThreshold.getParent()).setEnabled(canEdit && safetySupported && safetySwitch.isChecked());
         defrostSwitch.setEnabled(canEdit && trigger.has("defrost_enabled"));
         ((NumberStepper)defrostThreshold.getParent()).setEnabled(canEdit && defrostSwitch.isChecked());
-        if(monitorSensorSwitch!=null) monitorSensorSwitch.setEnabled(!sensorUnavailable(status,"analog") && !sensorUnavailable(status,"analog20k") && !triggerSaving && !modeChanging && pendingMode==null && !managedUpdateStarting);
-        triggerSave.setEnabled(canEdit && !status.optBoolean("busy",true));
+        if(monitorSensorSwitch!=null) monitorSensorSwitch.setEnabled(!sensorUnavailable(status,"analog") && !sensorUnavailable(status,"analog20k") && !modeChanging && pendingMode==null && !managedUpdateStarting);
         mainHandler.removeCallbacks(expireTriggerControls);
-        if(triggerSave.isEnabled()) mainHandler.postDelayed(expireTriggerControls,5000);
+        if(canEdit) mainHandler.postDelayed(expireTriggerControls,Math.max(1,3000-thermalAge));
         if(triggerSaving) setInlineStatus(triggerState,"Đang lưu…");
         else if(!rolesSupported && status!=null) setInlineStatus(triggerState,"Cập nhật hộp để dùng nguồn cảm biến mới.");
         else if(!transportSupported && status!=null) setInlineStatus(triggerState,"Cập nhật hộp để lưu ngưỡng qua Bluetooth.");
@@ -1750,31 +1790,181 @@ public final class MainActivity extends Activity {
         }
     }
     private void saveTrigger() {
-        if(triggerSaving || modeChanging || pendingMode!=null || managedUpdateStarting || !triggerLoaded || triggerSave==null || !triggerSave.isEnabled() || !foreground || screen!=Screen.CONTROL || tab!=Tab.OVERVIEW) return;
-        final int cutoff, defrost;
-        try {
-            cutoff=readTemperatureLimit(triggerThreshold);
-            // An unused blank limit must not prevent switching off monitoring.
-            defrost=!defrostSwitch.isChecked() && defrostThreshold.getText().toString().trim().isEmpty()
-                    ? 0 : readTemperatureLimit(defrostThreshold);
-        }
-        catch(IllegalArgumentException invalid) { return; }
-        final boolean safety=safetySwitch.isChecked() && !sensorUnavailable(lastStatus,"analog50k"), defrostEnabled=defrostSwitch.isChecked();
-        JSONObject storedTrigger=lastStatus==null ? null : lastStatus.optJSONObject("trigger");
-        final boolean supportsDefrostToggle=storedTrigger!=null && storedTrigger.has("defrost_enabled");
-        final int selected=monitorSensorIndex+1, token=controlEpoch;
+        mainHandler.removeCallbacks(thermalAutosave);
+        if(!thermalDirty || thermalEditVersion<=thermalFailedVersion || triggerSaving || stopSending || !thermalCanEdit || modeChanging || pendingMode!=null || managedUpdateStarting || !triggerLoaded || !foreground || screen!=Screen.CONTROL || tab!=Tab.OVERVIEW) return;
+        long wait=700-(android.os.SystemClock.elapsedRealtime()-thermalEditedAt);
+        if(wait>0 || thermalArrowHeld()) {mainHandler.postDelayed(thermalAutosave,Math.max(100,wait));return;}
+        final JSONObject request=thermalDraft();
+        if(request==null)return; // Intermediate/invalid input is not a command.
+        final String key=thermalKey(request);
+        if(key.equals(thermalStoredKey)) {clearThermalDirty();return;}
+        final int token=controlEpoch, view=dashboardEpoch, draftEpoch=thermalDraftEpoch, version=thermalEditVersion;
         final EspApi session=api.snapshot(15000);
         triggerSaving=true; renderTrigger(lastStatus,lastDebug);renderModeControls(lastStatus,lastDebug);
         io.execute(() -> {
-            if(!currentControl(token)) return;
+            if(!currentThermalDraft(token,view,draftEpoch)) return;
             try {
-                JSONObject request=new JSONObject().put("source",TRIGGER_SOURCES[selected])
-                        .put("threshold_centi",cutoff).put("defrost_centi",defrost).put("safety_enabled",safety).put("roles_version",2);
-                if(supportsDefrostToggle) request.put("defrost_enabled",defrostEnabled);
                 session.post("/api/thermal",request);
-                onControl(token,() -> { triggerSaving=false;triggerLoaded=false;showMessage("Đã lưu ngưỡng nhiệt độ.");refreshDashboard(); });
+                if(!currentThermalDraft(token,view,draftEpoch))return;
+                JSONObject readback=session.get("/api/status");
+                if(!key.equals(thermalStatusKey(readback.optJSONObject("trigger"))))throw new IOException("Thiết bị chưa trả về ngưỡng vừa lưu.");
+                onControl(token,() -> {
+                    if(!currentThermalDraft(token,view,draftEpoch))return;
+                    triggerSaving=false;thermalStoredKey=key;
+                    if(version==thermalEditVersion) {clearThermalDirty();showMessage("Đã lưu ngưỡng nhiệt độ.");}
+                    rememberStatus(readback);renderTemperature(readback);renderTrigger(readback,lastDebug);renderModeControls(readback,lastDebug);
+                    if(thermalDirty)mainHandler.post(thermalAutosave);
+                });
             } catch(Exception error) {
-                onControl(token,() -> { triggerSaving=false;renderTrigger(lastStatus,lastDebug);renderModeControls(lastStatus,lastDebug);showMessage("Chưa xác nhận lưu. "+errorMessage(error));refreshDashboard(); });
+                onControl(token,() -> {
+                    if(!currentThermalDraft(token,view,draftEpoch))return;
+                    triggerSaving=false;thermalFailedVersion=version;
+                    renderTrigger(lastStatus,lastDebug);renderModeControls(lastStatus,lastDebug);
+                    showMessage("Chưa xác nhận lưu. "+errorMessage(error));
+                    if(thermalEditVersion>version)mainHandler.post(thermalAutosave);
+                });
+            }
+        });
+    }
+
+    private void watchThermalInput(EditText input,boolean safety) {
+        input.addTextChangedListener(new android.text.TextWatcher() {
+            public void beforeTextChanged(CharSequence s,int start,int count,int after){}
+            public void onTextChanged(CharSequence s,int start,int before,int count){}
+            public void afterTextChanged(android.text.Editable value) {
+                if(!triggerLoaded || thermalHydrating || !input.isEnabled())return;
+                if(safety)safetyDraftPending=true;else defrostDraftPending=true;
+                thermalEdited();
+            }
+        });
+    }
+    private void thermalEdited() {
+        if(thermalHydrating || !triggerLoaded || !thermalCanEdit || !foreground || screen!=Screen.CONTROL || tab!=Tab.OVERVIEW)return;
+        thermalDirty=true;++thermalEditVersion;thermalEditedAt=android.os.SystemClock.elapsedRealtime();
+        mainHandler.removeCallbacks(thermalAutosave);mainHandler.postDelayed(thermalAutosave,700);
+        renderTrigger(lastStatus,lastDebug);
+    }
+    private boolean thermalArrowHeld() {
+        return (triggerThreshold!=null && triggerThreshold.getParent() instanceof NumberStepper && ((NumberStepper)triggerThreshold.getParent()).isRepeating()) ||
+                (defrostThreshold!=null && defrostThreshold.getParent() instanceof NumberStepper && ((NumberStepper)defrostThreshold.getParent()).isRepeating());
+    }
+    private void clearThermalDirty() {thermalDirty=false;safetyDraftPending=defrostDraftPending=monitorSelectionPending=false;}
+    private void cancelThermalDraft() {
+        ++thermalDraftEpoch;mainHandler.removeCallbacks(thermalAutosave);
+        clearThermalDirty();triggerSaving=false;triggerLoaded=false;thermalCanEdit=false;
+        thermalEditVersion=0;thermalFailedVersion=-1;thermalStoredKey="";
+    }
+    private boolean currentThermalDraft(int token,int view,int draft) {
+        return currentControl(token) && view==dashboardEpoch && draft==thermalDraftEpoch && foreground && tab==Tab.OVERVIEW;
+    }
+    private Integer temperatureDraftCenti(EditText input) {
+        if(input==null)return null;
+        String value=input.getText().toString().trim().replace(',','.');
+        if(!value.matches("-?\\d+(?:\\.\\d{1,2})?"))return null;
+        try {int n=new java.math.BigDecimal(value).movePointRight(2).intValueExact();return n>=-5500 && n<=12500 ? n : null;}
+        catch(ArithmeticException invalid){return null;}
+    }
+    private JSONObject thermalDraft() {
+        Integer cutoff=temperatureDraftCenti(triggerThreshold),defrost=temperatureDraftCenti(defrostThreshold);
+        if(cutoff==null || defrost==null)return null;
+        try {return new JSONObject().put("source",TRIGGER_SOURCES[monitorSensorIndex+1]).put("threshold_centi",cutoff)
+                .put("defrost_centi",defrost).put("safety_enabled",safetySwitch.isChecked() && !sensorUnavailable(lastStatus,"analog50k"))
+                .put("roles_version",2).put("defrost_enabled",defrostSwitch.isChecked());}
+        catch(JSONException invalid){return null;}
+    }
+    private String thermalKey(JSONObject value) {
+        if(value==null)return "";
+        return value.optString("source")+"|"+value.optInt("threshold_centi")+"|"+value.optInt("defrost_centi")+"|"+
+                value.optBoolean("safety_enabled")+"|"+value.optBoolean("defrost_enabled");
+    }
+    private String thermalStatusKey(JSONObject value) {
+        if(value==null || !Boolean.TRUE.equals(value.opt("thermal_enabled")) ||
+                !thermalInteger(value.opt("roles_version"),2,2) ||
+                !("10K".equals(value.opt("source")) || "20K".equals(value.opt("source"))) ||
+                !thermalInteger(value.opt("threshold_centi"),-5500,12500) ||
+                !thermalInteger(value.opt("defrost_centi"),-5500,12500) ||
+                !(value.opt("safety_enabled") instanceof Boolean) ||
+                !(value.opt("defrost_enabled") instanceof Boolean))return "";
+        return thermalKey(value);
+    }
+    private boolean thermalInteger(Object raw,int min,int max) {
+        if(!(raw instanceof Number))return false;
+        double value=((Number)raw).doubleValue();
+        return Double.isFinite(value) && value==Math.rint(value) && value>=min && value<=max;
+    }
+
+    private String freshDebugValue(JSONObject debug,String name,long elapsed) {
+        if(debug==null || !debug.optBoolean("enabled") || elapsed<0 || elapsed>3000 || debug.optLong("last_rx_age_ms",-1)<0 || debug.optLong("last_rx_age_ms",-1)+elapsed>3000)return null;
+        JSONArray values=debug.optJSONArray("variables");
+        for(int i=0;values!=null && i<values.length();i++) {
+            JSONObject value=values.optJSONObject(i);
+            if(value!=null && name.equals(value.optString("name")) && value.optLong("age_ms",-1)>=0 && value.optLong("age_ms",-1)+elapsed<=3000)return value.optString("value");
+        }
+        return null;
+    }
+    private Boolean stopState(JSONObject debug,long elapsed) {
+        if(!"1".equals(freshDebugValue(debug,"stop_v",elapsed)))return null;
+        String value=freshDebugValue(debug,"stopped",elapsed);
+        return "1".equals(value) ? Boolean.TRUE : "0".equals(value) ? Boolean.FALSE : null;
+    }
+    private void resetStopControls() {
+        ++stopActionEpoch;stopSending=false;confirmedStopped=null;
+        mainHandler.removeCallbacks(expireStopControls);
+        if(overviewStop!=null)overviewStop.setEnabled(false);
+    }
+    private void renderStopControls(JSONObject status,JSONObject debug) {
+        if(overviewStop==null)return;
+        long now=android.os.SystemClock.elapsedRealtime();
+        if(debug!=null && debug!=observedStopDebug) {observedStopDebug=debug;observedStopDebugAt=now;}
+        long elapsed=now-observedStopDebugAt;
+        confirmedStopped=stopState(debug,elapsed);
+        if("1".equals(freshDebugValue(debug,"stop_v",elapsed)))stopFirmwareSeen=true;
+        boolean supported=status!=null && status.optBoolean("stop_write_supported");
+        boolean ready=supported && confirmedStopped!=null && !status.optBoolean("busy",true) && !managedUpdateStarting && !modeChanging && pendingMode==null;
+        overviewStop.setText(stopSending ? "Đang xác nhận…" : Boolean.TRUE.equals(confirmedStopped) ? "START" : "STOP");
+        overviewStop.setContentDescription(Boolean.TRUE.equals(confirmedStopped)?"START, chạy lại chu trình từ đầu":"STOP, tắt đèn, các đầu ra và dừng bộ đếm");
+        overviewStop.setEnabled(ready && !stopSending);
+        setInlineStatus(stopHint,stopSending || ready ? "" : !supported || (!stopFirmwareSeen && debug!=null) ? "Cập nhật thiết bị để dùng STOP." : "Đang chờ trạng thái thiết bị.");
+        mainHandler.removeCallbacks(expireStopControls);
+        if(confirmedStopped!=null)mainHandler.postDelayed(expireStopControls,Math.max(1,3000-elapsed));
+    }
+    private boolean currentStopAction(int token,int view,int action) {
+        return currentControl(token) && foreground && tab==Tab.OVERVIEW && view==dashboardEpoch && action==stopActionEpoch;
+    }
+    private void toggleStop() {
+        if(overviewStop==null || !overviewStop.isEnabled() || confirmedStopped==null || stopSending || !foreground || screen!=Screen.CONTROL || tab!=Tab.OVERVIEW)return;
+        final boolean desired=!confirmedStopped;
+        cancelThermalDraft();
+        final int token=controlEpoch,view=dashboardEpoch,action=++stopActionEpoch;
+        final EspApi session=api.snapshot(15000);
+        stopSending=true;renderStopControls(lastStatus,lastDebug);renderModeControls(lastStatus,lastDebug);
+        io.execute(()->{
+            if(!currentStopAction(token,view,action))return;
+            try {
+                session.post("/api/stop",new JSONObject().put("stopped",desired));
+                if(!currentStopAction(token,view,action))return;
+                JSONObject status=session.get("/api/status"),debug=null;
+                long deadline=android.os.SystemClock.elapsedRealtime()+5000;
+                do {
+                    if(!currentStopAction(token,view,action))return;
+                    debug=session.get("/api/debug");
+                    if(Boolean.valueOf(desired).equals(stopState(debug,0)))break;
+                    Thread.sleep(200);
+                }while(android.os.SystemClock.elapsedRealtime()<deadline);
+                if(!status.optBoolean("stop_write_supported") || !Boolean.valueOf(desired).equals(stopState(debug,0)))throw new IOException("Chưa đọc được trạng thái xác nhận từ mạch.");
+                final JSONObject acceptedStatus=status,acceptedDebug=debug;
+                onControl(token,()->{
+                    if(!currentStopAction(token,view,action))return;
+                    stopSending=false;rememberStatus(acceptedStatus);lastDebug=acceptedDebug;
+                    renderDashboard(acceptedStatus,acceptedDebug);
+                    showMessage(desired?"Đã dừng thiết bị.":"Đã chạy lại chu trình từ đầu.");
+                });
+            }catch(Exception error) {
+                onControl(token,()->{
+                    if(!currentStopAction(token,view,action))return;
+                    stopSending=false;renderStopControls(null,null);renderModeControls(null,null);
+                    showMessage("Chưa xác nhận lệnh. "+errorMessage(error));refreshDashboard();
+                });
             }
         });
     }
@@ -1798,13 +1988,14 @@ public final class MainActivity extends Activity {
             monitorSensorSwitch.setBackground(new RippleDrawable(ColorStateList.valueOf(Design.RIPPLE),rounded(Color.TRANSPARENT,dp(10)),null));
             monitorSensorSwitch.setContentDescription(monitorSensorIndex==0 ? "Đổi sang cảm biến 20k" : "Đổi sang cảm biến 10k");
             monitorSensorSwitch.setOnClickListener(v -> {
-                if(monitorSensorSwitch.getVisibility()!=View.VISIBLE || !monitorSensorSwitch.isEnabled() || triggerSaving || modeChanging || pendingMode!=null || managedUpdateStarting) return;
+                if(monitorSensorSwitch.getVisibility()!=View.VISIBLE || !monitorSensorSwitch.isEnabled() || modeChanging || pendingMode!=null || managedUpdateStarting) return;
                 monitorSensorIndex = monitorSensorIndex==0 ? 1 : 0;
                 monitorSelectionPending=true;
                 if(defrostState!=null) setInlineStatus(defrostState,"Chưa lưu");
                 getSharedPreferences("temperature_display",MODE_PRIVATE).edit()
                         .putBoolean(monitorSensorPreferenceKey(),monitorSensorIndex==1).apply();
                 renderTemperatureCards();
+                thermalEdited();
             });
             heading.addView(monitorSensorSwitch,new android.widget.FrameLayout.LayoutParams(dp(48),dp(48),Gravity.END|Gravity.BOTTOM));
         }
@@ -2019,6 +2210,7 @@ public final class MainActivity extends Activity {
         if (dashboardConnection == null) return;
         releaseOffscreenDashboardFocus();
         renderTemperature(status);
+        renderStopControls(status,debug);
         renderModeControls(status, debug);
         renderTrigger(status, debug);
         JSONObject uplink = getUplink(status);
@@ -2081,6 +2273,10 @@ public final class MainActivity extends Activity {
         setRelay(relayViews[0], 1, values.get("relay1"));
         setRelay(relayViews[1], 2, values.get("relay2"));
         setRelay(relayViews[2], 3, values.get("relay3"));
+
+        if(Boolean.TRUE.equals(confirmedStopped)) {
+            dashboardMode.setText("Đã dừng");greenDisplay.setValue(null);redDisplay.setValue(null);stopCounting();
+        }
 
     }
 
@@ -3318,6 +3514,7 @@ public final class MainActivity extends Activity {
     }
 
     private void stopDashboard() {
+        cancelThermalDraft();resetStopControls();
         dashboardHdf=null;dashboardHdfAt=0;nextHdfRead=0;
         mainHandler.removeCallbacks(unlockPoll);mainHandler.removeCallbacks(expireUnlock);
         expireUnlock.run();

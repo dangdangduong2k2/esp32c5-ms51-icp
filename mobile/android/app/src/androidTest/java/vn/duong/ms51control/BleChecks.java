@@ -178,7 +178,7 @@ final class BleChecks {
             ((EditText)ManagedChecks.get(a,"defrostThreshold")).setText("-5");
             ((android.widget.Switch)ManagedChecks.get(a,"safetySwitch")).setChecked(true);
             ((android.widget.Switch)ManagedChecks.get(a,"defrostSwitch")).setChecked(false);
-            check(((android.widget.Button)ManagedChecks.get(a,"triggerSave")).isEnabled(),"Supported BLE controller allows thermal save");
+            check((Boolean)ManagedChecks.get(a,"thermalCanEdit"),"Supported BLE controller allows thermal save");
             ManagedChecks.invoke(a,"saveTrigger",new Class[]{});
         }catch(Exception e){throw new RuntimeException(e);}});
         long deadline=SystemClock.elapsedRealtime()+5000;
@@ -188,7 +188,7 @@ final class BleChecks {
         check(device.thermalSaved.getBoolean("safety_enabled") && !device.thermalSaved.getBoolean("defrost_enabled"),"Independent toggle values delivered");
         ui(test,()->{try{
             ManagedChecks.invoke(a,"stopDashboard",new Class[]{});
-            JSONObject status=device.status();ManagedChecks.set(a,"triggerLoaded",false);
+            JSONObject status=device.status();ManagedChecks.invoke(a,"cancelThermalDraft",new Class[]{});
             ManagedChecks.invoke(a,"rememberStatus",new Class[]{JSONObject.class},status);
             ManagedChecks.invoke(a,"renderDashboard",new Class[]{JSONObject.class,JSONObject.class},status,null);
             check(((EditText)ManagedChecks.get(a,"triggerThreshold")).getText().toString().equals("31.5"),"Reread restores saved thermal threshold");
@@ -196,12 +196,12 @@ final class BleChecks {
             ManagedChecks.invoke(a,"saveTrigger",new Class[]{});check(device.thermalWrites==1,"Out-of-range value never sends BLE request");
             status.getJSONObject("trigger").remove("roles_version");
             ManagedChecks.invoke(a,"renderDashboard",new Class[]{JSONObject.class,JSONObject.class},status,null);
-            check(!((android.widget.Button)ManagedChecks.get(a,"triggerSave")).isEnabled(),"Old role mapping cannot receive new threshold edits");
+            check(!(Boolean)ManagedChecks.get(a,"thermalCanEdit"),"Old role mapping cannot receive new threshold edits");
             check(ManagedChecks.texts(a.getWindow().getDecorView()).contains("nguồn cảm biến mới"),"Explain that C5 must support the new roles");
             status.getJSONObject("trigger").put("roles_version",2);
             status.remove("ble_thermal_write_supported");
             ManagedChecks.invoke(a,"renderDashboard",new Class[]{JSONObject.class,JSONObject.class},status,null);
-            check(!((android.widget.Button)ManagedChecks.get(a,"triggerSave")).isEnabled(),"Old C5 cannot attempt unsupported thermal write");
+            check(!(Boolean)ManagedChecks.get(a,"thermalCanEdit"),"Old C5 cannot attempt unsupported thermal write");
             check(((android.widget.TextView)ManagedChecks.get(a,"temperatureValue")).getText().toString().equals("28,8 °C"),"Old C5 still displays temperatures");
             check(ManagedChecks.texts(a.getWindow().getDecorView()).contains("Cập nhật hộp"),"Explain update requirement");
             status.getJSONObject("analog50k").put("sensor","open");
@@ -211,7 +211,7 @@ final class BleChecks {
             ManagedChecks.invoke(a,"renderTemperature",new Class[]{JSONObject.class},status);
             check(((android.widget.TextView)ManagedChecks.get(a,"temperatureValue")).getText().toString().equals("— °C"),"Stale sample remains unavailable");
             check(((android.view.View)ManagedChecks.get(a,"monitorSensorSwitch")).getVisibility()==android.view.View.VISIBLE,"Supported 20k remains selectable during a sensor fault or stale sample");
-            status=device.status();ManagedChecks.set(a,"triggerLoaded",false);
+            status=device.status();ManagedChecks.invoke(a,"cancelThermalDraft",new Class[]{});
             ManagedChecks.invoke(a,"rememberStatus",new Class[]{JSONObject.class},status);
             ManagedChecks.invoke(a,"renderDashboard",new Class[]{JSONObject.class,JSONObject.class},status,null);
             device.rejectThermal=true;
@@ -219,13 +219,13 @@ final class BleChecks {
             ManagedChecks.invoke(a,"saveTrigger",new Class[]{});
         }catch(Exception e){throw new RuntimeException(e);}});
         deadline=SystemClock.elapsedRealtime()+5000;
-        while((Boolean)ManagedChecks.get(a,"triggerSaving") && SystemClock.elapsedRealtime()<deadline)SystemClock.sleep(50);
+        while(!((String)ManagedChecks.get(a,"lastUiMessage")).contains("Chưa xác nhận lưu") && SystemClock.elapsedRealtime()<deadline)SystemClock.sleep(50);
         check(device.thermalWrites==1 && device.thermalSaved.getInt("threshold_centi")==3150,"Failed BLE save cannot report a changed threshold");
         check(((String)ManagedChecks.get(a,"lastUiMessage")).contains("Chưa xác nhận lưu"),"Rejected write shows failure, not success");
         ui(test,()->{try{
             ManagedChecks.invoke(a,"stopDashboard",new Class[]{});
             ManagedChecks.invoke(a,"showMessage",new Class[]{String.class},"");
-            ManagedChecks.set(a,"triggerLoaded",false);
+            ManagedChecks.invoke(a,"cancelThermalDraft",new Class[]{});
             ManagedChecks.invoke(a,"renderDashboard",new Class[]{JSONObject.class,JSONObject.class},device.status(),null);
         }catch(Exception e){throw new RuntimeException(e);}});
         test.waitForIdleSync();
@@ -244,7 +244,7 @@ final class BleChecks {
         final int previousWrites=device.thermalWrites;
         ui(test,()->{try{
             ManagedChecks.invoke(a,"stopDashboard",new Class[]{});
-            ManagedChecks.set(a,"triggerLoaded",false);
+            ManagedChecks.invoke(a,"cancelThermalDraft",new Class[]{});
             ManagedChecks.set(a,"monitorSensorIndex",1); // remembered from standard board/config
             JSONObject status=device.status();
             ManagedChecks.invoke(a,"rememberStatus",new Class[]{JSONObject.class},status);
@@ -255,7 +255,7 @@ final class BleChecks {
             check(((android.widget.TextView)ManagedChecks.get(a,"temperature50Value")).getText().toString().equals("— °C"),"No fabricated 50k motor temperature");
             android.widget.Switch safety=(android.widget.Switch)ManagedChecks.get(a,"safetySwitch");
             check(!safety.isEnabled() && !safety.isChecked(),"Missing 50k cannot enable OP1 safety");
-            check(((android.widget.Button)ManagedChecks.get(a,"triggerSave")).isEnabled(),"Single-sensor defrost settings remain writable");
+            check((Boolean)ManagedChecks.get(a,"thermalCanEdit"),"Single-sensor defrost settings remain writable");
             ((EditText)ManagedChecks.get(a,"defrostThreshold")).setText("5");
             ((android.widget.Switch)ManagedChecks.get(a,"defrostSwitch")).setChecked(true);
             ManagedChecks.invoke(a,"saveTrigger",new Class[]{});

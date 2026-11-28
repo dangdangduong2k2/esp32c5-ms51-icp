@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Test the actual MS51 timer-state function, including CF's fixed zero display."""
 from pathlib import Path
-import subprocess,tempfile
+import os,subprocess,tempfile
 root=Path(__file__).resolve().parents[1]
 source=(root/'MS51_code/260502 add PIN/telemetry.c').read_text(encoding='utf-8')
 a=source.index('static const char code *telemetry_countdown_active(void)')
@@ -19,6 +19,7 @@ prefix=r'''
 #define SW_COOL 0
 #define SW_ICE_FLUSH 1
 unsigned program,program_init,progress,hcf_mode_timeout,countdown,show_his,popup_timeout,switch_state;
+unsigned controller_stopped;
 struct {unsigned shutdown,HCF,hDF;} eData;
 typedef struct {unsigned numeric,value;} TM1650_class;
 TM1650_class GREEN={1,0},RED={1,5};
@@ -36,8 +37,8 @@ int main(void){
  }
  eData.HCF=1;progress=OP;hcf_mode_timeout=1;assert(!strcmp(telemetry_countdown_active(),"NONE"));
  hcf_mode_timeout=0;assert(!strcmp(telemetry_countdown_active(),"GREEN"));
- unsigned *blocked[]={&eData.shutdown,&show_his,&popup_timeout};
- for(unsigned i=0;i<3;i++){*blocked[i]=1;assert(!strcmp(telemetry_countdown_active(),"NONE"));*blocked[i]=0;}
+ unsigned *blocked[]={&eData.shutdown,&show_his,&popup_timeout,&controller_stopped};
+ for(unsigned i=0;i<4;i++){*blocked[i]=1;assert(!strcmp(telemetry_countdown_active(),"NONE"));*blocked[i]=0;}
  countdown=0;assert(!strcmp(telemetry_countdown_active(),"NONE"));countdown=1;
  program_init=0;assert(!strcmp(telemetry_countdown_active(),"NONE"));program_init=1;
  for(program=2;program<9;program++){assert(!strcmp(telemetry_countdown_active(),"NONE"));}
@@ -49,6 +50,7 @@ int main(void){
 '''
 with tempfile.TemporaryDirectory() as d:
  p=Path(d);(p/'test.c').write_text(prefix+source[a:b]+checks)
- subprocess.run(['gcc','-std=c99','-Wall','-Wextra','-Werror',str(p/'test.c'),'-o',str(p/'test')],check=True)
- subprocess.run([str(p/'test')],check=True)
+ binary=p/('test.exe' if os.name=='nt' else 'test')
+ subprocess.run([os.environ.get('CC','gcc'),'-std=c99','-Wall','-Wextra','-Werror',str(p/'test.c'),'-o',str(binary)],check=True)
+ subprocess.run([str(binary)],check=True)
 print('PASS: CF/H OP counts with zero/unchanged digits; CL, standalone defrost and hDF; actual hold, stopped, settings, history, popup and nonnumeric display do not blink')

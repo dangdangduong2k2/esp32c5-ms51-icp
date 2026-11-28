@@ -53,12 +53,14 @@ void AP_Erase_Page(uint16_t address, uint8_t page) {
 	// Delete Page Flash
 }
 
+void controller_prepare_eeprom(void);
 void AP_EEPROM_Commit(void) {
 	bool     bit_EA = false;
 	uint8_t *ptr    = page_buffer;
 	uint8_t  page   = Size_Buffer / 128;
 	uint16_t i      = 0;
 
+	controller_prepare_eeprom();
 	bit_EA = EA;
 	EA     = 0;
 

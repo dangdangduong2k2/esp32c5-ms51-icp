@@ -38,6 +38,9 @@ static uint8_t usage_renew_apply(const uint8_t xdata *blob)
     eData.tried_time = 0; eData.shutdown = 0;
     eData.usage_mark = USAGE_RECEIPT_MARK;
     for (i = 0; i < 16; ++i) eData.usage_token[i] = blob[8+i];
+    /* A deliberate renewal clears the partial TRY slice before the STOP
+     * persistence hook snapshots it; a failed commit restores old_timeout. */
+    shutdown_timeout_refresh();
     AP_EEPROM_Commit();
     for (i = 0; i < sizeof(eData); ++i) if (USAGE_READ_SAVED(i) != bytes[i]) break;
     if (i != sizeof(eData)) {

@@ -16,6 +16,38 @@ HEX = b':0400000001020304F2\n:00000001FF\n'
 
 
 class ManagedTests(AdminTests):
+    def test_stop_validation_ownership_and_busy(self):
+        body={'id':'d'*32,'method':'POST','path':'/api/stop','body':{'stopped':True}}
+        with patch.object(core.bridge,'call',return_value={'ok':True,'stopped':True}) as call:
+            for stopped in (True,False):
+                body['body']={'stopped':stopped}
+                self.assertEqual(self.client.post(MOBILE+'/request',json=body,headers=self.mobile_headers).status_code,200)
+                self.assertIs(call.call_args.args[-1]['stopped'],stopped)
+            call.reset_mock()
+            for value in (0,1,None,'true',[],{}):
+                body['body']={'stopped':value}
+                self.assertEqual(self.client.post(MOBILE+'/request',json=body,headers=self.mobile_headers).status_code,400)
+            for value in ({},{'stopped':True,'mode':'COOL'}):
+                body['body']=value
+                self.assertEqual(self.client.post(MOBILE+'/request',json=body,headers=self.mobile_headers).status_code,400)
+            body['body']={'stopped':True}
+            body['method']='GET'
+            self.assertEqual(self.client.post(MOBILE+'/request',json=body,headers=self.mobile_headers).status_code,400)
+            body['method']='POST'
+            self.assertEqual(self.client.post(MOBILE+'/request',json=body).status_code,401)
+            self.assertEqual(self.client.post(MOBILE+'/request',json=body,headers=self.mobile('bob')).status_code,404)
+            with core.lock:
+                core.db.execute("INSERT INTO update_jobs VALUES(?,?,?,?,?,?,?)",('stop-busy',DEVICE,'u1','test','running','',time.time()));core.db.commit()
+            self.assertEqual(self.client.post(MOBILE+'/request',json=body,headers=self.mobile_headers).status_code,409)
+            with core.lock:
+                core.db.execute("DELETE FROM update_jobs WHERE id='stop-busy'");core.db.commit()
+            call.assert_not_called()
+            # Device rejection must propagate, not be rewritten as success.
+            call.return_value={'ok':False,'message':'START blocked'}
+            result=self.client.post(MOBILE+'/request',json=body,headers=self.mobile_headers)
+            self.assertEqual(result.status_code,200)
+            self.assertFalse(result.json()['ok'])
+
     def test_unlock_validation_ownership_and_busy(self):
         body={'id':'e'*32,'method':'POST','path':'/api/unlock','body':{'kind':1,'pin':123}}
         with patch.object(core.bridge,'call',return_value={'ok':True}) as call:

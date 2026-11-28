@@ -91,7 +91,21 @@ struct eeprom_type
 	/* Private renewal receipt; the public 217-byte configuration stays unchanged. */
 	uint8_t usage_mark;
 	uint8_t usage_token[16];
+	/* Private STOP latch; never part of the public 217-byte settings blob. */
+	uint8_t stop_mark;
+	uint8_t stop_value;
+	uint8_t stop_inverse;
+	uint16_t stop_try_ticks; /* Paused remainder, 100 ms ticks. */
+	uint16_t stop_pin_ticks;
+	uint8_t stop_pause_check;
 } eData;
+
+typedef char stop_eeprom_fits[(sizeof(eData) < 256u) ? 1 : -1];
+uint8_t controller_stopped = 0;
+uint8_t controller_restart_pending = 0;
+uint8_t controller_set_stopped(uint8_t stopped);
+void controller_stop_outputs(void);
+void controller_prepare_eeprom(void);
 
 #include "TM1650_multi.h"
 #include "debug.h"

@@ -749,7 +749,7 @@ static esp_err_t status_handler(httpd_req_t *request)
     char clock_status[128];
     ms51_cloud_clock_json(clock_status,sizeof(clock_status));
     used=strlen(payload);
-    added=snprintf(payload+used-1,sizeof(payload)-used+1,",\"clock\":%s}",clock_status);
+    added=snprintf(payload+used-1,sizeof(payload)-used+1,",\"clock\":%s,\"stop_write_supported\":true}",clock_status);
     if(added<0 || (size_t)added>=sizeof(payload)-used+1)
         return httpd_resp_send_err(request,HTTPD_500_INTERNAL_SERVER_ERROR,"Status too large");
     return send_json(request, payload, NULL);
@@ -1242,6 +1242,39 @@ static esp_err_t unlock_handler(httpd_req_t *request)
     if(status==3)return send_error_json(request,"422 Unprocessable Entity","Mật khẩu chưa đúng. Kiểm tra lại loại mật khẩu đang được yêu cầu.",ESP_ERR_INVALID_ARG);
     if(status!=0)return send_error_json(request,"409 Conflict","Yêu cầu mật khẩu đã thay đổi hoặc thiết bị không cho mở khóa. Đọc lại trạng thái.",ESP_ERR_INVALID_STATE);
     return send_json(request,"{\"ok\":true}",NULL);
+}
+
+static esp_err_t stop_handler(httpd_req_t *request)
+{
+    if (wrong_device(request)) return ESP_OK;
+    char body[HTTP_JSON_BODY_SIZE];
+    if (receive_json(request, body, sizeof(body)) != ESP_OK)
+        return send_error_json(request,"400 Bad Request","Yêu cầu STOP/START không hợp lệ.",ESP_ERR_INVALID_ARG);
+    cJSON *json = cJSON_Parse(body);
+    const cJSON *value = cJSON_GetObjectItemCaseSensitive(json,"stopped");
+    const bool valid = cJSON_IsObject(json) && cJSON_GetArraySize(json)==1 && cJSON_IsBool(value);
+    const bool stopped = cJSON_IsTrue(value);
+    cJSON_Delete(json);
+    if (!valid) return send_error_json(request,"400 Bad Request","Yêu cầu STOP/START không hợp lệ.",ESP_ERR_INVALID_ARG);
+    esp_err_t error = ms51_operation_lock(MS51_OPERATION_FOREGROUND_WAIT);
+    if (error != ESP_OK) return send_error_json(request,"409 Conflict","Thiết bị đang bận. Thử lại sau.",error);
+    if (!state_begin_runtime_operation("stop", stopped ? "Dang dung thiet bi..." : "Dang khoi dong lai chu trinh...")) {
+        ms51_operation_unlock();
+        return send_error_json(request,"409 Conflict","Thiết bị đang bận. Thử lại sau.",ESP_ERR_INVALID_STATE);
+    }
+    uint8_t status = 0xFF;
+    error = ms51_debug_uart_set_stop(stopped,&status);
+    if (error == ESP_OK && status != MS51_RUNTIME_CONFIG_STATUS_OK) error = ESP_ERR_INVALID_STATE;
+    state_finish_runtime_operation(error == ESP_OK ? (stopped ? "Da dung thiet bi." : "Da khoi dong chu trinh.") :
+                                   "Chua xac nhan STOP/START.",error);
+    ms51_operation_unlock();
+    if (error == ESP_ERR_NOT_SUPPORTED)
+        return send_error_json(request,"409 Conflict","Cần cập nhật MS51 hỗ trợ STOP/START hoặc chờ đọc lại trạng thái mạch.",error);
+    if (error == ESP_ERR_TIMEOUT || error == ESP_ERR_INVALID_RESPONSE)
+        return send_error_json(request,"504 Gateway Timeout","Chưa nhận xác nhận STOP/START. Đọc lại trạng thái thiết bị trước khi thử lại.",error);
+    if (error != ESP_OK)
+        return send_error_json(request,"409 Conflict","Mạch chưa chấp nhận STOP/START. Kiểm tra khóa PIN, thời hạn sử dụng hoặc kết nối.",error);
+    return send_json(request,stopped ? "{\"ok\":true,\"stopped\":true}" : "{\"ok\":true,\"stopped\":false}",NULL);
 }
 
 static esp_err_t mode_handler(httpd_req_t *request)
@@ -2278,6 +2311,7 @@ static esp_err_t start_http_server(void)
         {.uri = "/api/trigger", .method = HTTP_POST, .handler = trigger_handler},
         {.uri = "/api/unlock", .method = HTTP_POST, .handler = unlock_handler},
         {.uri = "/api/mode", .method = HTTP_POST, .handler = mode_handler},
+        {.uri = "/api/stop", .method = HTTP_POST, .handler = stop_handler},
         {.uri = "/api/info", .method = HTTP_POST, .handler = info_handler},
         {.uri = "/api/reset", .method = HTTP_POST, .handler = reset_handler},
         {.uri = "/api/program", .method = HTTP_POST, .handler = job_handler,

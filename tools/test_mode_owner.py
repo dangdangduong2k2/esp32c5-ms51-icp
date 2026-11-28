@@ -5,7 +5,7 @@ import os, subprocess, tempfile
 root=Path(__file__).resolve().parents[1]
 source=(root/'MS51_code/260502 add PIN/main.c').read_text(encoding='utf-8')
 start=source.index('static uint8_t mode_owner_valid')
-end=source.index('void ADC_update(void)',start)
+end=source.index('/* Persisted STOP',start)
 prefix = """
 typedef unsigned char uint8_t;
 typedef enum {COOL,ICE_FLUSH,IDLE,SETTING} program_t;
@@ -13,6 +13,7 @@ typedef enum {SW_COOL,SW_ICE_FLUSH,SW_IDLE} switch_t;
 struct {uint8_t mode_owner_mark,mode_owner_value,mode_owner_inverse,shutdown,pin_locked;} eData;
 program_t program; switch_t switch_state,physical_switch_state,mode_candidate;
 uint8_t mode_from_app,physical_switch_ready,mode_candidate_count,password_gate;
+uint8_t controller_stopped;
 int commits,restarts;
 void AP_EEPROM_Commit(void) { commits++; }
 void switch_program(program_t p) { program=p; restarts++; }
@@ -46,6 +47,7 @@ int run_tests(void) {
  physical_switch_ready=0;mode_from_app=0;mode_restore_owner();mode_observe_switch(SW_COOL);
  CHECK(mode_from_app && switch_state==SW_ICE_FLUSH,17);
  eData.mode_owner_inverse=0;mode_restore_owner();CHECK(!mode_from_app,18);
+ controller_stopped=1;CHECK(!mode_select_app(SW_COOL),19);
  return 0;
 }
 

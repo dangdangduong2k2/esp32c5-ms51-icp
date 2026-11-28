@@ -15,6 +15,7 @@ prefix=r"""
 uint8_t EA=1,physical_pin=1,trigger_source=0,trigger_active=0,trigger_received=0;
 uint32_t trigger_tick,now,tick,countdown,tick_hcf;
 uint8_t safety_active,program_init,program,progress,hcf_mode_timeout,hcf_mode;
+uint8_t controller_stopped;
 uint8_t switch_state,RL2_is_on,RL2_LED_skip_on,RL2_LED_had_on,is_delay;
 int RED,GREEN;
 void TM1650_number(int *display,int value){*display=value;}

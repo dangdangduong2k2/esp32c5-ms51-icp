@@ -5,7 +5,7 @@
 #include <stdio.h>
 #include <string.h>
 static uint8_t current[217], written[217];
-static int writes, held, supported=1, stale, thermal_requests, local_failure;
+static int writes, held, supported=1, stale, thermal_requests, local_failure, stop_requests;
 int64_t esp_timer_get_time(void){return 9000000;}
 esp_err_t ms51_operation_lock(TickType_t timeout){assert(!held);held=1;return 0;}
 void ms51_operation_unlock(void){assert(held);held=0;}
@@ -17,6 +17,9 @@ esp_err_t ms51_debug_uart_set_local_config(const uint8_t *in,uint8_t *status){as
 esp_err_t ms51_debug_uart_set_runtime_config(const uint8_t *in,uint8_t *status){assert(0);return 1;}
 cJSON *ms51_local_request(const char *method,const char *path,const cJSON *body){
  if(local_failure)return cJSON_Parse("{\"ok\":false}");
+ if(!strcmp(method,"POST") && !strcmp(path,"/api/stop")) {
+  assert(cJSON_GetArraySize(body)==1 && cJSON_IsBool(cJSON_GetObjectItem(body,"stopped")));stop_requests++;
+ }
  if(!strcmp(method,"GET") && !strcmp(path,"/api/status"))return cJSON_Parse("{\"ok\":true,\"analog\":{\"temperature_centi\":2910},\"analog20k\":{\"temperature_centi\":3020},\"analog50k\":{\"temperature_centi\":2830},\"trigger\":{\"safety_enabled\":true,\"defrost_enabled\":false}}");
  if(!strcmp(method,"POST") && !strcmp(path,"/api/thermal")){
   assert(cJSON_GetArraySize(body)==5);
@@ -32,6 +35,14 @@ static cJSON *set(const char *text){cJSON *b=cJSON_Parse(text);cJSON *r=ms51_ble
 static int ok(cJSON *r){int value=cJSON_IsTrue(cJSON_GetObjectItem(r,"ok"));cJSON_Delete(r);return value;}
 static int visible(cJSON *r,const char *key){cJSON *v; cJSON_ArrayForEach(v,cJSON_GetObjectItem(r,"visible"))if(!strcmp(v->valuestring,key))return 1;return 0;}
 int main(void){
+ for(int stopped=0;stopped<=1;stopped++) {
+  cJSON *body=cJSON_CreateObject();cJSON_AddBoolToObject(body,"stopped",stopped);
+  assert(ok(ms51_ble_request("POST","/api/stop",body)));
+  assert(!ok(ms51_ble_request("GET","/api/stop",NULL)));
+  local_failure=1;assert(!ok(ms51_ble_request("POST","/api/stop",body)));local_failure=0;
+  cJSON_Delete(body);
+ }
+ assert(stop_requests==2); // local errors propagate, not manufactured successes
  memset(current,0x5a,sizeof(current));current[0]=2;current[0x29]=current[0x2a]=0;
  current[0xc3]=current[0x17]=1;
  assert(ok(set("{\"values\":{\"coolCl\":7,\"stLed\":50}}")));assert(writes==1);

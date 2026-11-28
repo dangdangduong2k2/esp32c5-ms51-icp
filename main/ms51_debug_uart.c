@@ -33,6 +33,7 @@ static const char *TAG = "ms51_debug_uart";
 #define MS51_RUNTIME_COMMAND_UNLOCK 0x57u
 #define MS51_RUNTIME_COMMAND_TRIGGER 0x54u
 #define MS51_RUNTIME_COMMAND_MODE 0x4Du
+#define MS51_RUNTIME_COMMAND_STOP 0x5Au
 #define MS51_RUNTIME_REQUEST_MAX_SIZE (1u + 1u + 1u + 1u + MS51_RUNTIME_CONFIG_SIZE + 2u)
 #define MS51_RUNTIME_RESPONSE_TIMEOUT_MS 3000u
 
@@ -295,7 +296,7 @@ static bool process_runtime_response_byte_locked(uint8_t byte)
         return true;
 
     case MS51_RUNTIME_RX_COMMAND:
-        if (byte != MS51_RUNTIME_COMMAND_GET && byte != MS51_RUNTIME_COMMAND_SET && byte != MS51_RUNTIME_COMMAND_SET_LOCAL && byte != MS51_RUNTIME_COMMAND_MODE && byte != MS51_RUNTIME_COMMAND_TRIGGER && byte != MS51_RUNTIME_COMMAND_THERMAL && byte != MS51_RUNTIME_COMMAND_SAFETY && byte != MS51_RUNTIME_COMMAND_UNLOCK) {
+        if (byte != MS51_RUNTIME_COMMAND_GET && byte != MS51_RUNTIME_COMMAND_SET && byte != MS51_RUNTIME_COMMAND_SET_LOCAL && byte != MS51_RUNTIME_COMMAND_MODE && byte != MS51_RUNTIME_COMMAND_STOP && byte != MS51_RUNTIME_COMMAND_TRIGGER && byte != MS51_RUNTIME_COMMAND_THERMAL && byte != MS51_RUNTIME_COMMAND_SAFETY && byte != MS51_RUNTIME_COMMAND_UNLOCK) {
             ++s_state.dropped_lines;
             reset_runtime_parser_locked();
             return true;
@@ -487,9 +488,10 @@ static esp_err_t runtime_config_request(uint8_t command, const uint8_t *payload,
         (command == MS51_RUNTIME_COMMAND_UNLOCK && (payload_length != 3u || payload[0] < 1 || payload[0] > 2 || (((unsigned)payload[1] << 8) | payload[2]) > 999)) ||
         (command == MS51_RUNTIME_COMMAND_TRIGGER && (payload_length != 2u || payload[0] > 3u || payload[1] > 1u)) ||
         (command == MS51_RUNTIME_COMMAND_MODE && (payload_length != 1u || payload[0] > 1u)) ||
+        (command == MS51_RUNTIME_COMMAND_STOP && (payload_length != 1u || payload[0] > 1u)) ||
         (command == MS51_RUNTIME_COMMAND_GET && payload_length != 0u) ||
         (command == MS51_RUNTIME_COMMAND_SET && payload_length != MS51_RUNTIME_CONFIG_SIZE) ||
-        (command != MS51_RUNTIME_COMMAND_GET && command != MS51_RUNTIME_COMMAND_SET && command != MS51_RUNTIME_COMMAND_SET_LOCAL && command != MS51_RUNTIME_COMMAND_MODE && command != MS51_RUNTIME_COMMAND_TRIGGER && command != MS51_RUNTIME_COMMAND_THERMAL && command != MS51_RUNTIME_COMMAND_SAFETY && command != MS51_RUNTIME_COMMAND_UNLOCK)) {
+        (command != MS51_RUNTIME_COMMAND_GET && command != MS51_RUNTIME_COMMAND_SET && command != MS51_RUNTIME_COMMAND_SET_LOCAL && command != MS51_RUNTIME_COMMAND_MODE && command != MS51_RUNTIME_COMMAND_STOP && command != MS51_RUNTIME_COMMAND_TRIGGER && command != MS51_RUNTIME_COMMAND_THERMAL && command != MS51_RUNTIME_COMMAND_SAFETY && command != MS51_RUNTIME_COMMAND_UNLOCK)) {
         return ESP_ERR_INVALID_ARG;
     }
 
@@ -733,6 +735,35 @@ esp_err_t ms51_debug_uart_set_runtime_config(
 esp_err_t ms51_debug_uart_set_mode(uint8_t mode, uint8_t *target_status)
 {
     return runtime_config_request(MS51_RUNTIME_COMMAND_MODE, &mode, 1, NULL, target_status);
+}
+
+static bool stop_supported(void)
+{
+    if (!s_state.initialized || s_state.mutex == NULL) return false;
+    bool supported = false;
+    const uint64_t now = esp_timer_get_time();
+    xSemaphoreTake(s_state.mutex, portMAX_DELAY);
+    if (s_state.enabled && s_state.receiver_attached && !s_state.paused_for_icp) {
+        for (size_t i = 0; i < MS51_DEBUG_MAX_VARIABLES; ++i) {
+            const ms51_debug_variable_t *v = &s_state.variables[i];
+            if (!strcmp(v->name, "stop_v") && !strcmp(v->value, "1") &&
+                v->updated_us != 0 && now >= v->updated_us && now - v->updated_us < 5000000u) {
+                supported = true;
+                break;
+            }
+        }
+    }
+    xSemaphoreGive(s_state.mutex);
+    return supported;
+}
+
+esp_err_t ms51_debug_uart_set_stop(bool stopped, uint8_t *target_status)
+{
+    if (!target_status) return ESP_ERR_INVALID_ARG;
+    *target_status = 0xFF;
+    if (!stop_supported()) return ESP_ERR_NOT_SUPPORTED;
+    const uint8_t value = stopped ? 1 : 0;
+    return runtime_config_request(MS51_RUNTIME_COMMAND_STOP, &value, 1, NULL, target_status);
 }
 
 esp_err_t ms51_debug_uart_set_trigger(uint8_t source, bool active, uint8_t *status)

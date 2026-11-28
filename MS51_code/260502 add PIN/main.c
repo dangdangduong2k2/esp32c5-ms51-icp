@@ -309,6 +309,11 @@ void eeprom_init(void)
 		eData.pin_wrong_limit = 3;
 		eData.pin_request_mark = 0;
 		eData.pin_request_mark_inv = 0;
+		eData.stop_mark = 0xAC;
+		eData.stop_value = 0;
+		eData.stop_inverse = 0xFF;
+		eData.stop_try_ticks = eData.stop_pin_ticks = 0;
+		eData.stop_pause_check = 0xD3;
 		
 		AP_EEPROM_Commit();
 	}
@@ -503,6 +508,7 @@ void relay3_refresh(void)
     uint8_t on = relay3_legacy;
     if (relay3_override && (TICK_TYPE)(trigger_now() - relay3_tick) < 3000UL)
         on = relay3_thermal_on;
+    if (controller_stopped) on = 0; /* STOP outranks every temperature lease. */
     PIN_write(RL3_PIN, RL_OUTPUT_LEVEL(RL3_ACTIVE_LEVEL, on));
     RL3_output_is_on = on;
 }
@@ -588,7 +594,7 @@ static void mode_observe_switch(switch_t sampled)
 uint8_t mode_select_app(uint8_t mode)
 {
     /* Never bypass the PIN gate, shutdown or a local settings operation. */
-    if (mode > SW_ICE_FLUSH || !physical_switch_ready || mode_candidate_count ||
+    if (controller_stopped || mode > SW_ICE_FLUSH || !physical_switch_ready || mode_candidate_count ||
         eData.shutdown || eData.pin_locked || password_gate ||
         (program != IDLE && program != COOL && program != ICE_FLUSH)) return 0;
     if (!mode_save_owner(mode + 1)) return 0;
@@ -596,6 +602,101 @@ uint8_t mode_select_app(uint8_t mode)
     switch_state = (switch_t)mode;
     /* Repeated commands are idempotent: don't restart an active countdown. */
     if (program != (program_t)mode) switch_program((program_t)mode);
+    return 1;
+}
+
+/* Persisted STOP is independent of program/PIN/TRY and the selected mode. */
+static uint8_t controller_pause_check(void)
+{
+    return (uint8_t)(0xD3 ^ eData.stop_try_ticks ^ (eData.stop_try_ticks >> 8) ^
+        eData.stop_pin_ticks ^ (eData.stop_pin_ticks >> 8));
+}
+
+void controller_prepare_eeprom(void)
+{
+    /* Preserve paused fractions on every explicit save/unlock/renewal too.
+     * This only updates RAM inside an existing commit; it never writes itself. */
+    if (controller_stopped) {
+        eData.stop_try_ticks = (uint16_t)shutdown_timeout;
+        eData.stop_pin_ticks = (uint16_t)password_day_tick;
+        eData.stop_pause_check = controller_pause_check();
+    }
+}
+
+static uint8_t controller_stop_valid(void)
+{
+    return eData.stop_mark == 0xAC && eData.stop_value <= 1 &&
+        eData.stop_inverse == (uint8_t)(eData.stop_value ^ 0xFF) &&
+        eData.stop_try_ticks < 18000u && eData.stop_pin_ticks < 36000u &&
+        eData.stop_pause_check == controller_pause_check();
+}
+
+static void controller_restore_stop(void)
+{
+    if (controller_stop_valid()) {
+        controller_stopped = eData.stop_value;
+        if (controller_stopped) {
+            shutdown_timeout = eData.stop_try_ticks;
+            password_day_tick = eData.stop_pin_ticks;
+        }
+    }
+    else {
+        /* Unused bytes in old firmware are erased; damaged new records fail off. */
+        controller_stopped = !((eData.stop_mark == 0xFF && eData.stop_value == 0xFF && eData.stop_inverse == 0xFF) ||
+            (eData.stop_mark == 0 && eData.stop_value == 0 && eData.stop_inverse == 0));
+    }
+}
+
+void controller_stop_outputs(void)
+{
+    default_state();
+    display_set_enable(CL, 0);
+    display_set_enable(OP, 0);
+    TM1650_update(&RED);
+    TM1650_update(&GREEN);
+}
+
+static uint8_t controller_save_stop(uint8_t stopped)
+{
+    if (!controller_stop_valid() || eData.stop_value != stopped ||
+        eData.stop_try_ticks != shutdown_timeout || eData.stop_pin_ticks != password_day_tick) {
+        eData.stop_mark = 0xAC;
+        eData.stop_value = stopped;
+        eData.stop_inverse = (uint8_t)(stopped ^ 0xFF);
+        /* Commit reloads EEPROM into eData: verify read-back before acknowledging. */
+        AP_EEPROM_Commit();
+    }
+    return controller_stop_valid() && eData.stop_value == stopped &&
+        eData.stop_try_ticks == shutdown_timeout && eData.stop_pin_ticks == password_day_tick;
+}
+
+uint8_t controller_set_stopped(uint8_t stopped)
+{
+    if (stopped > 1) return 0;
+    if (stopped) {
+        controller_stopped = 1; /* Turn off before flash work, even if save fails. */
+        controller_stop_outputs();
+        button_reset(btnTotal);
+        return controller_save_stop(1);
+    }
+    if (!controller_stopped) return 1; /* Duplicate START never resets a cycle. */
+    if (eData.shutdown || !physical_switch_ready || mode_candidate_count ||
+        (eData.pin_enable && (eData.pin_locked || password_gate || password_request_valid()))) return 0;
+    if (!controller_save_stop(0)) return 0; /* Stay off if clearing EEPROM failed. */
+    /* Restart the selected cycle, with no old SIG/delay/temperature state. */
+    relay3_override = relay3_legacy = safety_active = 0;
+    enable_hcf_CL_timeout_sig = run_hcf_CL_timeout_sig = enable_hcf_OP_timeout_sig = 0;
+    mode_LED_on = mode_END_disable = enable_open_time = open_time_is_sucess = 0;
+    sig_time = open_time = count_log = 0;
+    countdown = countdown_RL3 = countdown_delay_RL3 = countdown_sig = 0;
+    controller_restart_pending = 1;
+    ticks_reset(&sys_tick); ticks_reset(&tick); ticks_reset(&tick_hcf);
+    ticks_reset(&tick_sig); ticks_reset(&tick_open_time); ticks_reset(&tick_delay_30s_RL3);
+    show_his = 0;
+    switch_program((program_t)switch_state);
+    controller_stopped = 0;
+    display_set_enable(CL, 1);
+    display_set_enable(OP, 1);
     return 1;
 }
 
@@ -697,6 +798,12 @@ void countdown_timer(void)
 	uint8_t i;
 	static uint8_t lock_reset_value = 0;
 	static uint8_t lock_increase_sig_index = 1;
+	if (controller_stopped) return;
+	if (controller_restart_pending) {
+		lock_reset_value = 0;
+		lock_increase_sig_index = 1;
+		controller_restart_pending = 0;
+	}
 	if (safety_finish_op1() || tick_timeout(&tick, 100))
 	{
 		if (hcf_mode_timeout == 0)
@@ -925,6 +1032,7 @@ void countdown_timer(void)
 }
 void open_time_t(void)
 {
+	if (controller_stopped) return;
 	if (enable_open_time)
 	{
 		if (tick_timeout(&tick_open_time, 100))
@@ -1502,6 +1610,7 @@ uint32_t password_period_tick_max(void)
 
 void password_periodic_update(void)
 {
+	if (controller_stopped) return;
 	if (!eData.pin_enable || eData.pin_locked || (!eData.pin_backup_used && (eData.pin_period_day == 0 || eData.pin_request)))
 	{
 		password_period_tick_reset();
@@ -3166,6 +3275,25 @@ void check_lock_and_setting(void)
 	}
 }
 
+/* STOP keeps remote PIN prompts/UART alive; no operating, TRY, PIN, button or
+ * display countdown advances. Explicit unlock/renewal still works normally. */
+static void controller_stopped_update(void)
+{
+    button_reset(btnTotal);
+    if (eData.pin_enable) {
+        if (eData.pin_locked && !eData.pin_backup_used && program != PASSWORD_BACKUP) {
+            password_gate = 1; password_change_enable = 0;
+            switch_program(PASSWORD_BACKUP);
+        } else if (!eData.pin_locked && password_request_valid() && program != PASSWORD_CHECK) {
+            password_gate = 1; password_change_enable = 0;
+            switch_program(PASSWORD_CHECK);
+        }
+        if (!program_init && program == PASSWORD_CHECK) program_PASSWORD_CHECK();
+        else if (!program_init && program == PASSWORD_BACKUP && !eData.pin_backup_used) program_PASSWORD_BACKUP();
+    }
+    controller_stop_outputs();
+}
+
 void main()
 {
 	GPIO_INIT();
@@ -3177,6 +3305,7 @@ void main()
 	password_day_tick = 0;
 	delay_ms(100);
 	shutdown_timeout_refresh();
+	controller_restore_stop();
 	display_init();
 	setFuncReadBtn(&readButtonState);
 	button_init();
@@ -3222,6 +3351,12 @@ void main()
 	while (1)
 	{
 		ADC_update();
+		if (controller_stopped) {
+			Clear_WDT();
+			controller_stopped_update();
+			telemetry_update();
+			continue;
+		}
 		button_update();
 		
 		if (popup_timeout == 0)
