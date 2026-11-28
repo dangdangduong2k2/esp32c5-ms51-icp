@@ -116,10 +116,11 @@ final class BleChecks {
             });
             if(uiFailure.get()!=null)throw new AssertionError(uiFailure.get());
             checkThermal(test,a,device);
+            checkSingleSensor(test,a,device);
             test.runOnMainSync(()->a.onBackPressed());
             check(!(Boolean)ManagedChecks.get(a,"bleMode") && ManagedChecks.get(a,"screen").toString().equals("AUTH"),"Back exits Bluetooth without an account");
             test.waitForIdleSync();test.runOnMainSync(()->shot(a,"01-bluetooth-khong-tai-khoan.png"));
-            report.putString("stream","PASS: BLE independent of blocked network workers, cancellable pending connection, ordered bond/service/MTU subscription and fallback; BLE framing, identity, offline menu permissions, delta-only save; three temperatures, source selection, both threshold toggles, offline thermal save/readback, old C5 read-only guard, invalid/stale sensors and rejected saves; no account/server required.\n");
+            report.putString("stream","PASS: BLE independent of blocked network workers, cancellable pending connection, ordered bond/service/MTU subscription and fallback; BLE framing, identity, offline menu permissions, delta-only save; standard and IO1 sensor capabilities, source selection, independent thresholds, offline save/readback, old C5 read-only guard, invalid/stale sensors and rejected saves; no account/server required.\n");
             test.finish(-1,report);
         }catch(Throwable e){report.putString("stream","FAIL: "+e+"\n");test.finish(0,report);}
         finally{if(activity!=null){MainActivity a=activity;test.runOnMainSync(a::finish);}}
@@ -209,6 +210,7 @@ final class BleChecks {
             status.getJSONObject("analog20k").put("age_ms",3000);
             ManagedChecks.invoke(a,"renderTemperature",new Class[]{JSONObject.class},status);
             check(((android.widget.TextView)ManagedChecks.get(a,"temperatureValue")).getText().toString().equals("— °C"),"Stale sample remains unavailable");
+            check(((android.view.View)ManagedChecks.get(a,"monitorSensorSwitch")).getVisibility()==android.view.View.VISIBLE,"Supported 20k remains selectable during a sensor fault or stale sample");
             status=device.status();ManagedChecks.set(a,"triggerLoaded",false);
             ManagedChecks.invoke(a,"rememberStatus",new Class[]{JSONObject.class},status);
             ManagedChecks.invoke(a,"renderDashboard",new Class[]{JSONObject.class,JSONObject.class},status,null);
@@ -237,6 +239,46 @@ final class BleChecks {
             shot(a,"03-nguong-nhiet-bluetooth.png");
         }catch(Exception e){throw new RuntimeException(e);}});
     }
+    private static void checkSingleSensor(Instrumentation test,MainActivity a,Fake device)throws Exception{
+        device.io1=true;device.rejectThermal=false;
+        final int previousWrites=device.thermalWrites;
+        ui(test,()->{try{
+            ManagedChecks.invoke(a,"stopDashboard",new Class[]{});
+            ManagedChecks.set(a,"triggerLoaded",false);
+            ManagedChecks.set(a,"monitorSensorIndex",1); // remembered from standard board/config
+            JSONObject status=device.status();
+            ManagedChecks.invoke(a,"rememberStatus",new Class[]{JSONObject.class},status);
+            ManagedChecks.invoke(a,"renderDashboard",new Class[]{JSONObject.class,JSONObject.class},status,null);
+            check(((Integer)ManagedChecks.get(a,"monitorSensorIndex"))==0,"IO1 selects its only installed 10k input");
+            check(((android.view.View)ManagedChecks.get(a,"monitorSensorSwitch")).getVisibility()==android.view.View.GONE,"IO1 does not offer nonexistent 20k source");
+            check(((android.widget.TextView)ManagedChecks.get(a,"temperatureValue")).getText().toString().equals("25,0 °C"),"GPIO1 10k temperature is displayed");
+            check(((android.widget.TextView)ManagedChecks.get(a,"temperature50Value")).getText().toString().equals("— °C"),"No fabricated 50k motor temperature");
+            android.widget.Switch safety=(android.widget.Switch)ManagedChecks.get(a,"safetySwitch");
+            check(!safety.isEnabled() && !safety.isChecked(),"Missing 50k cannot enable OP1 safety");
+            check(((android.widget.Button)ManagedChecks.get(a,"triggerSave")).isEnabled(),"Single-sensor defrost settings remain writable");
+            ((EditText)ManagedChecks.get(a,"defrostThreshold")).setText("5");
+            ((android.widget.Switch)ManagedChecks.get(a,"defrostSwitch")).setChecked(true);
+            ManagedChecks.invoke(a,"saveTrigger",new Class[]{});
+        }catch(Exception e){throw new RuntimeException(e);}});
+        long deadline=SystemClock.elapsedRealtime()+5000;
+        while((device.thermalWrites==previousWrites || (Boolean)ManagedChecks.get(a,"triggerSaving")) && SystemClock.elapsedRealtime()<deadline)SystemClock.sleep(50);
+        check(device.thermalWrites==previousWrites+1 && !device.thermalSaved.getBoolean("safety_enabled") && device.thermalSaved.getBoolean("defrost_enabled"),"IO1 saves defrost without nonexistent motor safety");
+        check(device.thermalSaved.getString("source").equals("10K") && device.thermalSaved.getInt("defrost_centi")==500,"IO1 saves only actual 10k source");
+        ui(test,()->{try{
+            ManagedChecks.invoke(a,"stopDashboard",new Class[]{});
+            JSONObject status=device.status();status.getJSONObject("analog").put("sensor","open");
+            ManagedChecks.invoke(a,"renderTemperature",new Class[]{JSONObject.class},status);
+            check(((android.widget.TextView)ManagedChecks.get(a,"temperatureValue")).getText().toString().equals("— °C"),"IO1 unplugged sensor never fabricates temperature");
+            // The same capability layout applies through cloud transport.
+            ManagedChecks.set(a,"bleMode",false);
+            ManagedChecks.invoke(a,"renderTrigger",new Class[]{JSONObject.class,JSONObject.class},status,null);
+            check(!((android.widget.Switch)ManagedChecks.get(a,"safetySwitch")).isEnabled(),"Cloud uses the same missing-50k restriction");
+            check(((android.view.View)ManagedChecks.get(a,"monitorSensorSwitch")).getVisibility()==android.view.View.GONE,"Cloud does not offer missing 20k either");
+            ManagedChecks.set(a,"bleMode",true);
+            ManagedChecks.invoke(a,"renderDashboard",new Class[]{JSONObject.class,JSONObject.class},device.status(),null);
+            shot(a,"04-io1-mot-cam-bien.png");
+        }catch(Exception e){throw new RuntimeException(e);}});
+    }
     private static void check(boolean condition,String message){if(!condition)throw new AssertionError(message);}
     private static void shot(MainActivity a,String name){
         try{
@@ -252,11 +294,17 @@ final class BleChecks {
         volatile JSONObject thermalSaved;
         volatile int thermalWrites;
         volatile boolean rejectThermal;
+        volatile boolean io1;
         JSONObject status()throws Exception{
             JSONObject state=new JSONObject().put("ok",true).put("busy",false).put("ble_thermal_write_supported",true).put("device",new JSONObject().put("id",ID));
             state.put("analog",sensor(5,2500)).put("analog20k",sensor(6,2880)).put("analog50k",sensor(4,3020));
             JSONObject thermal=thermalSaved==null ? new JSONObject().put("source","10K").put("threshold_centi",3100).put("defrost_centi",2500).put("safety_enabled",true).put("defrost_enabled",true) : new JSONObject(thermalSaved.toString());
             thermal.put("enabled",true).put("thermal_supported",true).put("thermal_enabled",true).put("safety_supported",true).put("synced",true).put("sensor_valid",true).put("defrost_valid",true).put("roles_version",2).put("motor_source","50K").put("monitor_source",thermal.getString("source"));
+            if(io1) {
+                state.put("analog",sensor(1,2500)).put("analog20k",new JSONObject().put("enabled",false).put("valid",false))
+                        .put("analog50k",new JSONObject().put("enabled",false).put("valid",false));
+                thermal.put("safety_supported",false).put("sensor_valid",false);
+            }
             return state.put("trigger",thermal);
         }
         JSONObject sensor(int gpio,int centi)throws Exception{return new JSONObject().put("gpio",gpio).put("enabled",true).put("valid",true).put("age_ms",0).put("sensor","ok").put("temperature_centi",centi);}

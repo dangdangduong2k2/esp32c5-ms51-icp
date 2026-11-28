@@ -23,9 +23,13 @@ typedef int nvs_handle_t;
 #define portMUX_INITIALIZER_UNLOCKED 0
 #define portENTER_CRITICAL(x) ((void)(x))
 #define portEXIT_CRITICAL(x) ((void)(x))
+#ifdef TEST_IO1
+#define CONFIG_MS51_ANALOG_IO1 1
+#else
 #define CONFIG_MS51_ANALOG_IO5 1
 #define CONFIG_MS51_NTC_20K_IO6 1
 #define CONFIG_MS51_NTC_50K_IO4 1
+#endif
 #define NVS_READWRITE 1
 #define pdPASS 1
 #define pdMS_TO_TICKS(x) (x)
@@ -55,6 +59,41 @@ checks=r'''
 void heartbeat(void){if(!setjmp(task_end))trigger_task(NULL);}
 void reboot(void){source=0;threshold=2500;defrost_threshold=0;defrost_enabled=safety_enabled=thermal_enabled=ready=false;thermal_seen=safety_seen=last_ack=0;assert(ms51_trigger_init()==0);heartbeat();}
 int main(void){
+#ifdef TEST_IO1
+ valid_sensor[2]=valid_sensor[3]=false;
+ reboot();assert(supported(1) && !supported(2) && !supported(3));
+ char json[512];ms51_trigger_json(json,sizeof(json));
+ assert(strstr(json,"\"thermal_supported\":true") && strstr(json,"\"safety_supported\":false"));
+ assert(ms51_thermal_configure(1,3000,500,true,true)==ESP_ERR_INVALID_ARG);
+ assert(ms51_thermal_configure(2,3000,500,false,true)==ESP_ERR_INVALID_ARG);
+ assert(stored_size==0); // rejected unavailable sources cannot modify NVS
+ assert(ms51_thermal_configure(1,3000,500,false,true)==ESP_OK);
+ temps[1]=499;heartbeat();assert(cmd==0x56 && last_source==1 && !last_active && last_valid && last_on);
+ temps[1]=500;heartbeat();assert(!last_active && last_valid && !last_on);
+ valid_sensor[1]=false;heartbeat();assert(!last_active && !last_valid && !last_on);
+ valid_sensor[1]=true;temps[1]=499;reboot();assert(thermal_enabled && !safety_enabled && defrost_enabled && last_on);
+ capability=false;heartbeat();assert(cmd==0x55 && !last_active && last_on);capability=true;
+ // Preserve numerical limits across hardware changes, but never re-arm an
+ // absent motor sensor or silently move an active 20k rule onto 10k.
+ for(int old=2;old<=5;old++) {
+   thermal_config_t imported={0x53494730u+(unsigned)old,1,4550,-1200,1,old>=3,1};
+   stored_size=old==2?20:old==3?24:28;memcpy(stored,&imported,stored_size);
+   reboot();assert(source==1 && threshold==4550 && defrost_threshold==-1200 && !safety_enabled && defrost_enabled);
+   imported.source=2;memcpy(stored,&imported,stored_size);
+   reboot();assert(source==1 && threshold==4550 && defrost_threshold==-1200 && thermal_enabled);
+   assert(!safety_enabled && !defrost_enabled && !last_active && !last_valid && !last_on);
+   assert(((thermal_config_t *)stored)->source==2); // no unsolicited migration write
+ }
+ assert(ms51_thermal_configure(1,4550,-1200,false,true)==0);
+ temps[1]=-1201;heartbeat();assert(last_valid && last_on && !last_active);
+ reboot();assert(source==1 && threshold==4550 && defrost_threshold==-1200 && defrost_enabled && !safety_enabled && last_on);
+ fail_save=1;assert(ms51_thermal_configure(1,4000,500,false,false)!=0);assert(defrost_enabled && threshold==4550);fail_save=0;
+ now+=3000001;assert(ms51_thermal_configure(1,4550,-1200,false,true)==ESP_ERR_INVALID_STATE);
+ heartbeat();assert(ms51_thermal_configure(1,4550,-1200,false,false)==0);heartbeat();assert(!last_valid && !last_on);
+ ms51_trigger_json(json,sizeof(json));assert(json[strlen(json)-1]=='}');
+ assert(strstr(json,"\"safety_supported\":false") && strstr(json,"\"safety_enabled\":false"));
+ assert(strstr(json,"\"roles_version\":2") && strstr(json,"\"motor_source\":\"50K\"") && strstr(json,"\"monitor_source\":\"10K\""));
+#else
  reboot();assert(!safety_enabled && !thermal_enabled);
  config_t v1={0x53494731,2,3100};memcpy(stored,&v1,sizeof(v1));stored_size=sizeof(v1);
  reboot();assert(source==2 && threshold==3100 && !safety_enabled && !thermal_enabled);
@@ -93,12 +132,14 @@ int main(void){
  assert(ms51_trigger_configure(0,2500)==0);assert(!safety_enabled && !thermal_enabled && !defrost_enabled); // legacy SIG path disarms
  char json[512];ms51_trigger_json(json,sizeof(json));assert(strstr(json,"\"safety_enabled\":false"));assert(json[strlen(json)-1]=='}');
  assert(strstr(json,"\"roles_version\":2") && strstr(json,"\"motor_source\":\"50K\""));
+#endif
  return 0;
 }
 '''
 with tempfile.TemporaryDirectory() as d:
  p=Path(d);(p/'test.c').write_text(prefix+source+checks)
- binary=p/('test.exe' if os.name=='nt' else 'test')
- subprocess.run([os.environ.get('CC','gcc'),'-std=c99','-Wall','-Wextra','-Werror',str(p/'test.c'),'-o',str(binary)],check=True)
- subprocess.run([str(binary)],check=True)
-print('PASS: motor safety always 50k, independent monitoring 10k/20k, v1-v5 migration/persistence, strict thresholds, invalid sensors, legacy MS51 protocol, stale capability, NVS failure and complete JSON')
+ for variant,defines in [('standard',[]),('io1',['-DTEST_IO1=1'])]:
+  binary=p/(variant+'.exe' if os.name=='nt' else variant)
+  subprocess.run([os.environ.get('CC','gcc'),'-std=c99','-Wall','-Wextra','-Werror',*defines,str(p/'test.c'),'-o',str(binary)],check=True)
+  subprocess.run([str(binary)],check=True)
+print('PASS: standard + IO1 capabilities; 50k safety, independent monitoring, absent sensor rejection, safe cross-hardware NVS restore, v1-v5 persistence, strict thresholds, sensor faults, legacy MS51, stale capability, NVS failure and complete JSON')

@@ -1,0 +1,61 @@
+{
+  "version": "C5-IO1-TEST-R6",
+  "variant": "IO1_TEST_ONLY",
+  "configured_flash": "4MB",
+  "mode": "DIO",
+  "frequency_mhz": 80,
+  "pins": {
+    "DAT": 2,
+    "CLK": 3,
+    "RS": 4,
+    "NTC10k": 1
+  },
+  "absent_sensors": [
+    "20k",
+    "50k"
+  ],
+  "sensor_roles": {
+    "motor": "50K (absent)",
+    "monitoring": "10K GPIO1"
+  },
+  "app_bytes": 1723664,
+  "app_partition_free_bytes": 373488,
+  "hp_sram_static_bytes": 148785,
+  "hp_sram_unassigned_at_link_bytes": 172143,
+  "runtime_free_heap_measured": false,
+  "ble": true,
+  "cloud": true,
+  "auto_program_ms51": false,
+  "erase_all": false,
+  "physical_board_verified": false,
+  "hardware_flashed": false,
+  "apk": "ThuanPhongvlog-3.7.18.apk",
+  "ms51_compatible_hex": "MS51-Usage-3.7.6.hex (existing; history fix not compiled)",
+  "partitions": [
+    {
+      "name": "nvs",
+      "offset": 36864,
+      "size": 24576
+    },
+    {
+      "name": "phy_init",
+      "offset": 61440,
+      "size": 4096
+    },
+    {
+      "name": "factory",
+      "offset": 65536,
+      "size": 2097152
+    },
+    {
+      "name": "ms51fw",
+      "offset": 2162688,
+      "size": 81920
+    },
+    {
+      "name": "ms51safe",
+      "offset": 2244608,
+      "size": 69632
+    }
+  ]
+}

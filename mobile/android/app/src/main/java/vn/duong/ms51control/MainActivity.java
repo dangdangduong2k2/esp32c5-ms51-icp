@@ -1693,17 +1693,18 @@ public final class MainActivity extends Activity {
             if(configured) monitorSensorIndex="20K".equals(trigger.optString("monitor_source",trigger.optString("source"))) ? 1 : 0;
             triggerThreshold.setText(java.math.BigDecimal.valueOf(trigger.optInt("threshold_centi",2500),2).stripTrailingZeros().toPlainString());
             defrostThreshold.setText(configured ? java.math.BigDecimal.valueOf(trigger.optInt("defrost_centi"),2).stripTrailingZeros().toPlainString() : "");
-            safetySwitch.setChecked(trigger.optBoolean("safety_enabled"));
+            safetySwitch.setChecked(trigger.optBoolean("safety_enabled") && !sensorUnavailable(status,"analog50k"));
             defrostSwitch.setChecked(trigger.optBoolean("defrost_enabled",configured));
             defrostDraftPending=false; safetyDraftPending=false; triggerLoaded=true; monitorSelectionPending=false; renderTemperatureCards();
         }
-        boolean safetySupported=supported && trigger.optBoolean("safety_supported");
+        updateMonitorSensorAvailability(status);
+        boolean safetySupported=supported && trigger.optBoolean("safety_supported") && !sensorUnavailable(status,"analog50k");
         boolean canEdit=supported && transportSupported && rolesSupported && triggerLoaded && !triggerSaving && !modeChanging && pendingMode==null && !managedUpdateStarting;
         safetySwitch.setEnabled(canEdit && safetySupported);
         ((NumberStepper)triggerThreshold.getParent()).setEnabled(canEdit && safetySupported && safetySwitch.isChecked());
         defrostSwitch.setEnabled(canEdit && trigger.has("defrost_enabled"));
         ((NumberStepper)defrostThreshold.getParent()).setEnabled(canEdit && defrostSwitch.isChecked());
-        if(monitorSensorSwitch!=null) monitorSensorSwitch.setEnabled(!triggerSaving && !modeChanging && pendingMode==null && !managedUpdateStarting);
+        if(monitorSensorSwitch!=null) monitorSensorSwitch.setEnabled(!sensorUnavailable(status,"analog") && !sensorUnavailable(status,"analog20k") && !triggerSaving && !modeChanging && pendingMode==null && !managedUpdateStarting);
         triggerSave.setEnabled(canEdit && !status.optBoolean("busy",true));
         mainHandler.removeCallbacks(expireTriggerControls);
         if(triggerSave.isEnabled()) mainHandler.postDelayed(expireTriggerControls,5000);
@@ -1712,6 +1713,7 @@ public final class MainActivity extends Activity {
         else if(!transportSupported && status!=null) setInlineStatus(triggerState,"Cập nhật hộp để lưu ngưỡng qua Bluetooth.");
         else if(!supported) setInlineStatus(triggerState,"Đang chờ dữ liệu hoặc cần cập nhật thiết bị.");
         else if(safetyDraftPending) setInlineStatus(triggerState,"Chưa lưu");
+        else if(sensorUnavailable(status,"analog50k")) setInlineStatus(triggerState,"");
         else if(!safetySupported) setInlineStatus(triggerState,"Cần cập nhật thiết bị để dùng ngưỡng an toàn.");
         else if(!trigger.optBoolean("thermal_enabled")) setInlineStatus(triggerState,"Chưa lưu");
         else if(!trigger.optBoolean("safety_enabled")) setInlineStatus(triggerState,"");
@@ -1757,7 +1759,7 @@ public final class MainActivity extends Activity {
                     ? 0 : readTemperatureLimit(defrostThreshold);
         }
         catch(IllegalArgumentException invalid) { return; }
-        final boolean safety=safetySwitch.isChecked(), defrostEnabled=defrostSwitch.isChecked();
+        final boolean safety=safetySwitch.isChecked() && !sensorUnavailable(lastStatus,"analog50k"), defrostEnabled=defrostSwitch.isChecked();
         JSONObject storedTrigger=lastStatus==null ? null : lastStatus.optJSONObject("trigger");
         final boolean supportsDefrostToggle=storedTrigger!=null && storedTrigger.has("defrost_enabled");
         final int selected=monitorSensorIndex+1, token=controlEpoch;
@@ -1796,7 +1798,7 @@ public final class MainActivity extends Activity {
             monitorSensorSwitch.setBackground(new RippleDrawable(ColorStateList.valueOf(Design.RIPPLE),rounded(Color.TRANSPARENT,dp(10)),null));
             monitorSensorSwitch.setContentDescription(monitorSensorIndex==0 ? "Đổi sang cảm biến 20k" : "Đổi sang cảm biến 10k");
             monitorSensorSwitch.setOnClickListener(v -> {
-                if(triggerSaving || modeChanging || pendingMode!=null || managedUpdateStarting) return;
+                if(monitorSensorSwitch.getVisibility()!=View.VISIBLE || !monitorSensorSwitch.isEnabled() || triggerSaving || modeChanging || pendingMode!=null || managedUpdateStarting) return;
                 monitorSensorIndex = monitorSensorIndex==0 ? 1 : 0;
                 monitorSelectionPending=true;
                 if(defrostState!=null) setInlineStatus(defrostState,"Chưa lưu");
@@ -2100,12 +2102,35 @@ public final class MainActivity extends Activity {
 
     private void renderTemperatureCards() {
         JSONObject status = android.os.SystemClock.elapsedRealtime()-temperatureStatusAt > 2000 ? null : temperatureStatus;
+        updateMonitorSensorAvailability(status);
         if (monitorSensorLabel != null) monitorSensorLabel.setText(monitorSensorIndex==0 ? "10k" : "20k");
         if (monitorSensorSwitch != null) monitorSensorSwitch.setContentDescription(monitorSensorIndex==0
                 ? "Đổi sang cảm biến 20k" : "Đổi sang cảm biến 10k");
         renderSensor(status == null ? null : status.optJSONObject(monitorSensorIndex==0 ? "analog" : "analog20k"),
                 temperatureValue, temperatureNote, monitorSensorIndex);
         renderSensor(status == null ? null : status.optJSONObject("analog50k"), temperature50Value, temperature50Note, 2);
+    }
+
+    private boolean sensorUnavailable(JSONObject status, String name) {
+        JSONObject sensor=status==null ? null : status.optJSONObject(name);
+        // A missing input on the PCB is different from a disconnected/faulty
+        // installed sensor. Never remove a supported choice because it is cold,
+        // unplugged, stale or temporarily has no ADC sample.
+        return sensor!=null && sensor.has("enabled") && !sensor.optBoolean("enabled");
+    }
+
+    private void updateMonitorSensorAvailability(JSONObject status) {
+        if(status==null) return;
+        JSONObject ten=status.optJSONObject("analog"), twenty=status.optJSONObject("analog20k");
+        if(ten==null || twenty==null || !ten.has("enabled") || !twenty.has("enabled")) return;
+        boolean hasTen=ten.optBoolean("enabled"), hasTwenty=twenty.optBoolean("enabled");
+        if((monitorSensorIndex==0 && !hasTen && hasTwenty) || (monitorSensorIndex==1 && !hasTwenty && hasTen)) {
+            monitorSensorIndex=hasTen ? 0 : 1;
+            if(triggerLoaded) monitorSelectionPending=true;
+            getSharedPreferences("temperature_display",MODE_PRIVATE).edit()
+                    .putBoolean(monitorSensorPreferenceKey(),monitorSensorIndex==1).apply();
+        }
+        if(monitorSensorSwitch!=null) monitorSensorSwitch.setVisibility(hasTen && hasTwenty ? View.VISIBLE : View.GONE);
     }
 
     private void renderSensor(JSONObject input, TextView temperatureValue, TextView temperatureNote, int sensorIndex) {

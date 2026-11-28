@@ -31,6 +31,11 @@ static unsigned incoming_size;
 static QueueHandle_t jobs;
 static SemaphoreHandle_t tx_done;
 static volatile bool tx_confirmed;
+/* Runs on the NimBLE event queue; no extra task or repeated stack init. */
+static struct ble_npl_callout adv_retry;
+static bool host_synced;
+static unsigned retry_generation;
+static uint8_t retry_backoff;
 typedef struct { char *json; unsigned generation; uint16_t conn; } job_t;
 void ble_store_config_init(void);
 
@@ -94,20 +99,35 @@ static void worker(void *unused) {
     }
 }
 static void advertise(void);
+static void retry_advertise(struct ble_npl_event *event) {
+    (void)event;
+    if(retry_generation==generation) advertise();
+}
+static void schedule_advertise(int error) {
+    if(!host_synced || connection!=BLE_HS_CONN_HANDLE_NONE) return;
+    uint32_t delay_ms=500u<<retry_backoff;
+    if(retry_backoff<3) retry_backoff++;
+    retry_generation=generation;
+    ESP_LOGW("ms51_ble","Advertising unavailable (%d); retry in %u ms",error,(unsigned)delay_ms);
+    ble_npl_callout_reset(&adv_retry,ble_npl_time_ms_to_ticks32(delay_ms));
+}
 static int gap_event(struct ble_gap_event *event,void *arg) {
     switch(event->type) {
     case BLE_GAP_EVENT_CONNECT:
+        ble_npl_callout_stop(&adv_retry); retry_backoff=0;
         incoming_size=0; subscribed=false; generation++;
         if(event->connect.status==0) {
             connection=event->connect.conn_handle;
             ble_gap_security_initiate(connection);
-        } else advertise();
+        } else { connection=BLE_HS_CONN_HANDLE_NONE; advertise(); }
         break;
     case BLE_GAP_EVENT_DISCONNECT:
+        if(event->disconnect.conn.conn_handle!=connection) break;
         connection=BLE_HS_CONN_HANDLE_NONE; generation++; subscribed=false; incoming_size=0;
         xSemaphoreGive(tx_done); advertise(); break;
     case BLE_GAP_EVENT_SUBSCRIBE:
-        if(event->subscribe.attr_handle==tx_handle) subscribed=event->subscribe.cur_indicate;
+        if(event->subscribe.conn_handle==connection && event->subscribe.attr_handle==tx_handle)
+            subscribed=event->subscribe.cur_indicate;
         break;
     case BLE_GAP_EVENT_NOTIFY_TX:
         if(event->notify_tx.conn_handle==connection && event->notify_tx.indication && event->notify_tx.status!=0) {
@@ -127,37 +147,64 @@ static int gap_event(struct ble_gap_event *event,void *arg) {
     return 0;
 }
 static void advertise(void) {
+    if(!host_synced || connection!=BLE_HS_CONN_HANDLE_NONE || ble_gap_adv_active()) return;
     struct ble_hs_adv_fields fields={0};
     fields.flags=BLE_HS_ADV_F_DISC_GEN|BLE_HS_ADV_F_BREDR_UNSUP;
     fields.uuids128=(ble_uuid128_t*)&service_uuid; fields.num_uuids128=1; fields.uuids128_is_complete=1;
-    if(ble_gap_adv_set_fields(&fields)) return;
+    int error=ble_gap_adv_set_fields(&fields);
+    if(error) { schedule_advertise(error); return; }
     struct ble_hs_adv_fields scan={0}; const char *name=ble_svc_gap_device_name();
     scan.name=(uint8_t*)name; scan.name_len=strlen(name); scan.name_is_complete=1;
-    ble_gap_adv_rsp_set_fields(&scan);
+    error=ble_gap_adv_rsp_set_fields(&scan);
+    if(error) { schedule_advertise(error); return; }
     struct ble_gap_adv_params params={.conn_mode=BLE_GAP_CONN_MODE_UND,.disc_mode=BLE_GAP_DISC_MODE_GEN};
-    ble_gap_adv_start(address_type,NULL,BLE_HS_FOREVER,&params,gap_event,NULL);
+    error=ble_gap_adv_start(address_type,NULL,BLE_HS_FOREVER,&params,gap_event,NULL);
+    if(error) schedule_advertise(error);
+    else { retry_backoff=0; ble_npl_callout_stop(&adv_retry); }
+}
+static void reset_host(int reason) {
+    host_synced=false; connection=BLE_HS_CONN_HANDLE_NONE; generation++;
+    subscribed=false; incoming_size=0; tx_confirmed=false; retry_backoff=0;
+    ble_npl_callout_stop(&adv_retry); xSemaphoreGive(tx_done);
+    ESP_LOGW("ms51_ble","Host reset (%d); waiting for resync",reason);
 }
 static void sync_host(void) {
-    if(ble_hs_util_ensure_addr(0)==0 && ble_hs_id_infer_auto(0,&address_type)==0) advertise();
+    if(ble_hs_util_ensure_addr(0)==0 && ble_hs_id_infer_auto(0,&address_type)==0) {
+        host_synced=true; advertise();
+    }
 }
 static void host(void *unused) { nimble_port_run(); nimble_port_freertos_deinit(); }
 esp_err_t ms51_ble_start(void) {
     jobs=xQueueCreate(1,sizeof(job_t)); tx_done=xSemaphoreCreateBinary();
-    if(!jobs || !tx_done) return ESP_ERR_NO_MEM;
-    esp_err_t error=nimble_port_init(); if(error!=ESP_OK) return error;
+    esp_err_t error=ESP_ERR_NO_MEM;
+    if(!jobs || !tx_done) goto failed_resources;
+    error=nimble_port_init(); if(error!=ESP_OK) goto failed_resources;
+    ble_npl_callout_init(&adv_retry,nimble_port_get_dflt_eventq(),retry_advertise,NULL);
     ble_hs_cfg.sync_cb=sync_host;
+    ble_hs_cfg.reset_cb=reset_host;
     ble_hs_cfg.store_status_cb=ble_store_util_status_rr;
     ble_hs_cfg.sm_io_cap=BLE_HS_IO_NO_INPUT_OUTPUT;
     ble_hs_cfg.sm_bonding=1; ble_hs_cfg.sm_sc=1;
     ble_hs_cfg.sm_our_key_dist=BLE_SM_PAIR_KEY_DIST_ENC|BLE_SM_PAIR_KEY_DIST_ID;
     ble_hs_cfg.sm_their_key_dist=BLE_SM_PAIR_KEY_DIST_ENC|BLE_SM_PAIR_KEY_DIST_ID;
     ble_svc_gap_init(); ble_svc_gatt_init();
-    if(ble_gatts_count_cfg(services) || ble_gatts_add_svcs(services)) return ESP_FAIL;
+    if(ble_gatts_count_cfg(services) || ble_gatts_add_svcs(services)) {
+        error=ESP_FAIL; goto failed_host;
+    }
     char name[24]; const char *id=ms51_presence_id();
     snprintf(name,sizeof(name),"HenGio-%s",strlen(id)>=6?id+strlen(id)-6:id);
     ble_svc_gap_device_name_set(name); ble_att_set_preferred_mtu(247); ble_store_config_init();
-    if(xTaskCreate(worker,"ble_commands",6144,NULL,4,NULL)!=pdPASS) return ESP_ERR_NO_MEM;
+    if(xTaskCreate(worker,"ble_commands",6144,NULL,4,NULL)!=pdPASS) {
+        error=ESP_ERR_NO_MEM; goto failed_host;
+    }
     nimble_port_freertos_init(host);
     ESP_LOGI("ms51_ble","Local Bluetooth ready: %s",name);
     return ESP_OK;
+failed_host:
+    ble_npl_callout_deinit(&adv_retry);
+    nimble_port_deinit();
+failed_resources:
+    if(jobs) { vQueueDelete(jobs); jobs=NULL; }
+    if(tx_done) { vSemaphoreDelete(tx_done); tx_done=NULL; }
+    return error;
 }

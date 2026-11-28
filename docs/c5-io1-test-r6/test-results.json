@@ -1,0 +1,28 @@
+{
+  "firmware_build": "PASS ESP-IDF 6.0 ESP32-C5 IO1 4MB",
+  "apk_build": "PASS assembleDebug lintDebug assembleDebugAndroidTest",
+  "physical_hardware_tested": false,
+  "hardware_flashed": false,
+  "history_fix_in_ms51_hex": false,
+  "thermal_host_test": "PASS standard and IO1 (agent execution)",
+  "tests": {
+    "ble-lifecycle-tests.log": "PASS BLE lifecycle: transient advertising failures/backoff/recovery, no advertising while connected, stale callbacks/jobs, disconnect/resync, startup allocation cleanup, no stack reinit",
+    "stream-tests.log": "PASS streaming 32KiB BIN/HEX, chunk boundaries, invalid inputs, interruption, 36KiB budget, allocation failure/recovery, no retained buffer",
+    "storage_stream-tests.log": "PASS 4KiB staging: full BIN, production sparse HEX, chunk boundaries, corruption/EOF/overlap/bounds, interrupted reader/writer, allocation failure, mapped-image exclusion, reboot rollback, byte-identical payload",
+    "recovery-tests.log": "PASS recovery: sparse preservation, independent snapshots, power cuts at every forward/rollback flash boundary, lost wire/reconnect, torn journal, failed snapshot, corruption, config mismatch, no mixed image released",
+    "lock-tests.log": "PASS: locked target diagnosis, no implicit erase/program/read, explicit unlock and verify, unstable CONFIG, missing CID, wrong chip, pending recovery, failed erase, UART cleanup",
+    "cloud-time-tests.log": "PASS: retained RTC sync, retries, resync rate limit, strict command lifetime and replay-time boundaries",
+    "test-managed.log": [
+      "PASS: motor 50k and monitoring 10k/20k; dual thresholds, persisted source, edit preservation, sensor fault fallback, save/mode overlap guards; mode confirmation, countdown and managed settings/update/history regression."
+    ],
+    "test-ble.log": [
+      "PASS: BLE independent of blocked network workers, cancellable pending connection, ordered bond/service/MTU subscription and fallback; BLE framing, identity, offline menu permissions, delta-only save; standard and IO1 sensor capabilities, source selection, independent thresholds, offline save/readback, old C5 read-only guard, invalid/stale sensors and rejected saves; no account/server required."
+    ],
+    "test-ui-preview-375dp.log": [
+      "PASS: offline native preview captured, no device commands sent."
+    ],
+    "test-ui-preview-360dp-large.log": [
+      "PASS: offline native preview captured, no device commands sent."
+    ]
+  }
+}

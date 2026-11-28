@@ -64,7 +64,8 @@ esp_err_t ms51_trigger_configure(unsigned selected, int limit) {
     return save_config(selected,limit,0,false,false,false);
 }
 esp_err_t ms51_thermal_configure(unsigned selected, int limit, int defrost, bool safety, bool defrost_on) {
-    if(selected<1 || selected>2 || !supported(3) || defrost < -5500 || defrost > 12500)
+    if(selected<1 || selected>2 || !supported(selected) || (safety && !supported(3)) ||
+       defrost < -5500 || defrost > 12500)
         return ESP_ERR_INVALID_ARG;
     portENTER_CRITICAL(&guard);
     int64_t seen=thermal_seen, safe_seen=safety_seen;
@@ -132,11 +133,21 @@ esp_err_t ms51_trigger_init(void) {
     bool safety_valid=data.safety<=1 && (!data.safety || data.enabled);
     bool current=(v2 || ((v3 || v4) && safety_valid)) && data.enabled<=1 &&
         data.defrost>=-5500 && data.defrost<=12500 &&
-        (!data.enabled || (data.source>=1 && data.source<=2 && supported(3)));
+        (!data.enabled || (data.source>=1 && data.source<=2));
     if(error==ESP_OK && (legacy || current) &&
-        supported(data.source) && data.threshold>=-5500 && data.threshold<=12500) {
-        source=data.source; threshold=data.threshold;
-        if(current) { defrost_threshold=data.defrost; thermal_enabled=data.enabled; safety_enabled=(v3 || v4) && data.safety; defrost_enabled=v4 ? data.defrost_enabled : data.enabled; }
+        data.source<=3 && data.threshold>=-5500 && data.threshold<=12500) {
+        bool monitor_supported=supported(data.source);
+        source=monitor_supported ? data.source : (current && data.enabled && supported(1) ? 1 : 0);
+        threshold=data.threshold;
+        if(current) {
+            defrost_threshold=data.defrost;
+            thermal_enabled=data.enabled && source!=0;
+            safety_enabled=(v3 || v4) && data.safety && supported(3);
+            /* Changing hardware must never arm a different sensor implicitly.
+             * Retain limits, but require a new save before monitoring via the
+             * available 10k input when the saved 20k source does not exist. */
+            defrost_enabled=(v4 ? data.defrost_enabled : data.enabled) && monitor_supported;
+        }
     }
     if(xTaskCreate(trigger_task,"sig_trigger",6144,NULL,1,NULL)!=pdPASS) return ESP_ERR_NO_MEM;
     ready=true;
@@ -151,8 +162,8 @@ void ms51_trigger_json(char *output,size_t size) {
     bool valid=selected!=0 && ms51_analog_temperature(thermal ? 3 : selected,&temperature);
     bool synced=ack && esp_timer_get_time()-ack<3000000;
     int monitoring=0; bool monitor_valid=selected!=0 && ms51_analog_temperature(selected,&monitoring);
-    bool capable=seen && esp_timer_get_time()-seen<3000000;
-    bool safe_capable=safe_seen && esp_timer_get_time()-safe_seen<3000000;
+    bool capable=(supported(1) || supported(2)) && seen && esp_timer_get_time()-seen<3000000;
+    bool safe_capable=supported(3) && safe_seen && esp_timer_get_time()-safe_seen<3000000;
     snprintf(output,size,"{\"enabled\":%s,\"source\":\"%s\",\"threshold_centi\":%d,\"sensor_valid\":%s,\"active\":%s,\"synced\":%s,"
         "\"thermal_supported\":%s,\"thermal_enabled\":%s,\"defrost_centi\":%d,\"defrost_valid\":%s,\"defrost_active\":%s,\"safety_supported\":%s,\"safety_enabled\":%s,\"defrost_enabled\":%s,\"roles_version\":2,\"motor_source\":\"50K\",\"monitor_source\":\"%s\"}",
         enabled?"true":"false",names[selected],limit,valid?"true":"false",
